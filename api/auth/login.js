@@ -1,7 +1,4 @@
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import jwt from 'jsonwebtoken';
-import 'dotenv/config';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -9,6 +6,7 @@ export default async function handler(req, res) {
   }
 
   const { username, password } = req.body || {};
+
   if (!username || !password) {
     return res.status(400).json({ ok: false, error: 'املأ الحقول كلها' });
   }
