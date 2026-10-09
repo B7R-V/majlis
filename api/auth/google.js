@@ -129,4 +129,4 @@ export default async function handler(req, res) {
       banned: !!user.banned,
     },
   });
-      }
+}
