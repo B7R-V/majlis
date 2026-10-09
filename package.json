@@ -4,7 +4,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "build": "echo static"
+    "build": "node build.js"
   },
   "dependencies": {
     "@libsql/client": "^0.14.0",
