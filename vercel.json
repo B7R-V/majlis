@@ -1,6 +1,4 @@
 {
   "cleanUrls": true,
-  "rewrites": [
-    { "source": "/((?!api/).*)", "destination": "/public/$1" }
-  ]
+  "outputDirectory": "public"
 }
