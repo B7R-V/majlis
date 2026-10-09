@@ -1,12 +1,6 @@
 {
   "cleanUrls": true,
-  "headers": [
-    {
-      "source": "/.env",
-      "headers": [{ "key": "Cache-Control", "value": "no-store" }]
-    }
-  ],
   "rewrites": [
-    { "source": "/.env", "destination": "/api/404" }
+    { "source": "/((?!api/).*)", "destination": "/public/$1" }
   ]
 }
