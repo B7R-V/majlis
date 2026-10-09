@@ -1,5 +1,3 @@
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import jwt from 'jsonwebtoken';
 import { OAuth2Client } from 'google-auth-library';
 import { db } from '../../lib/db.js';
@@ -8,8 +6,7 @@ const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 function loadAdmins() {
   try {
-    const filePath = join(process.cwd(), 'data', 'admins.json');
-    return JSON.parse(readFileSync(filePath, 'utf-8'));
+    return JSON.parse(process.env.ADMIN_ACCOUNTS || '{}');
   } catch {
     return {};
   }
