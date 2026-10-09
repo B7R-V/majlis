@@ -1,11 +1,12 @@
 {
   "cleanUrls": true,
-  "builds": [
-    { "src": "api/**/*.js", "use": "@vercel/node" },
-    { "src": "public/**", "use": "@vercel/static" }
+  "headers": [
+    {
+      "source": "/.env",
+      "headers": [{ "key": "Cache-Control", "value": "no-store" }]
+    }
   ],
-  "routes": [
-    { "src": "/api/(.*)", "dest": "/api/$1" },
-    { "src": "/(.*)", "dest": "/public/$1" }
+  "rewrites": [
+    { "source": "/.env", "destination": "/api/404" }
   ]
 }
