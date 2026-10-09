@@ -4,7 +4,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "build": "node build.js"
+    "build": "cp -r public/* ."
   },
   "dependencies": {
     "@libsql/client": "^0.14.0",
