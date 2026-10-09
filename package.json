@@ -4,10 +4,11 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "build": "echo build-skip"
+    "build": "echo static"
   },
   "dependencies": {
     "@libsql/client": "^0.14.0",
+    "dotenv": "^16.4.5",
     "google-auth-library": "^9.15.0",
     "jsonwebtoken": "^9.0.2"
   }
