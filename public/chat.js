@@ -311,7 +311,6 @@ function updateChatLock() {
   }
 }
 
-/* ============ SEND (fixed) ============ */
 async function sendMessage() {
   if (!input || !sendBtn) return;
   const content = input.value.trim();
@@ -395,7 +394,6 @@ function showView(name) {
   if (name === 'chat') scrollBottom();
 }
 
-/* ============ Profile Page (no blur) ============ */
 async function openProfile(userId) {
   try {
     const data = await api('/api/users?id=' + encodeURIComponent(userId));
@@ -475,7 +473,6 @@ async function openProfile(userId) {
   } catch (e) { toast(e.message, 'bad'); }
 }
 
-/* ============ Edit Page ============ */
 async function fileToDataURL(file, maxSize = 200, quality = 0.75) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -708,7 +705,6 @@ async function openEdit() {
   } catch (e) { toast(e.message, 'bad'); }
 }
 
-/* ============ Sidebar ============ */
 function renderSidebarUser() {
   const box = document.getElementById('sidebarUser');
   if (!box || !me) return;
@@ -753,7 +749,23 @@ document.getElementById('logoutBtn')?.addEventListener('click', () => {
   window.location.href = '/';
 });
 
-/* ============ Init ============ */
+/* ============ ADMIN GUARD (secure) ============ */
+async function goToAdmin() {
+  try {
+    const r = await fetch('/api/admin-start', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    if (!r.ok) {
+      toast('Access denied', 'bad');
+      return;
+    }
+    window.location.href = '/admin';
+  } catch {
+    toast('Access denied', 'bad');
+  }
+}
+
 async function init() {
   ensureViews();
 
@@ -772,7 +784,7 @@ async function init() {
 
   if (me.isAdmin) {
     adminPanelBtn?.classList.remove('hidden');
-    adminPanelBtn?.addEventListener('click', () => { window.location.href = '/admin.html'; });
+    adminPanelBtn?.addEventListener('click', goToAdmin);
   }
 
   renderSidebarUser();
