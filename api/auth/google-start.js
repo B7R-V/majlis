@@ -17,8 +17,6 @@ export default function handler(req, res) {
     state,
   });
 
-  const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
-
   res.setHeader('Set-Cookie', `oauth_state=${state}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600`);
-  res.redirect(302, authUrl);
-}
+  res.redirect(302, `https://accounts.google.com/o/oauth2/v2/auth?${params}`);
+                }
