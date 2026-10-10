@@ -1,16 +1,4 @@
 {
   "cleanUrls": true,
-  "trailingSlash": false,
-  "rewrites": [
-    { "source": "/admin", "destination": "/public/admin.html" },
-    { "source": "/chat", "destination": "/public/chat.html" },
-    { "source": "/s/main", "destination": "/public/style.css" },
-    { "source": "/s/chat", "destination": "/public/chat.css" },
-    { "source": "/s/admin", "destination": "/public/admin.css" },
-    { "source": "/j/app", "destination": "/public/app.js" },
-    { "source": "/j/chat", "destination": "/public/chat.js" },
-    { "source": "/j/admin", "destination": "/public/admin.js" },
-    { "source": "/api/(.*)", "destination": "/api/$1" },
-    { "source": "/(.*)", "destination": "/public/$1" }
-  ]
+  "outputDirectory": "public"
 }
