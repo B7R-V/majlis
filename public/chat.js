@@ -12,7 +12,6 @@ try {
   }
 } catch (e) { me = null; }
 
-/* ============ Ensure Views Exist (self-healing) ============ */
 function ensureViews() {
   if (!document.getElementById('profileView')) {
     const pv = document.createElement('div');
@@ -68,13 +67,12 @@ const api = (path, opts = {}) =>
     if (r.status === 401) {
       localStorage.clear();
       window.location.href = '/';
-      throw new Error('انتهت الجلسة');
+      throw new Error('Session expired');
     }
-    if (!r.ok || !data.ok) throw new Error(data.error || 'خطأ');
+    if (!r.ok || !data.ok) throw new Error(data.error || 'Error');
     return data;
   });
 
-/* ============ Toast ============ */
 const toastEl = $('#toast');
 let toastTimer;
 function toast(msg, type = '') {
@@ -85,7 +83,6 @@ function toast(msg, type = '') {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2500);
 }
 
-/* ============ Theme ============ */
 const savedTheme = localStorage.getItem('majlis_theme') || 'dark';
 document.documentElement.setAttribute('data-theme', savedTheme);
 document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
@@ -97,7 +94,6 @@ document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
   });
 });
 
-/* ============ Badges ============ */
 const BADGE_SVG = {
   owner: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z"/></svg>',
   admin: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>',
@@ -107,9 +103,9 @@ const BADGE_SVG = {
 function badgesFor(u) {
   if (!u) return '';
   let h = '';
-  if (u.role === 'owner') h += `<span class="badge owner" data-tip="مالك">${BADGE_SVG.owner}</span>`;
-  else if (u.role === 'admin') h += `<span class="badge admin" data-tip="أدمن">${BADGE_SVG.admin}</span>`;
-  if (u.verified) h += `<span class="badge verified" data-tip="موثق">${BADGE_SVG.verified}</span>`;
+  if (u.role === 'owner') h += `<span class="badge owner" data-tip="Owner">${BADGE_SVG.owner}</span>`;
+  else if (u.role === 'admin') h += `<span class="badge admin" data-tip="Admin">${BADGE_SVG.admin}</span>`;
+  if (u.verified) h += `<span class="badge verified" data-tip="Verified">${BADGE_SVG.verified}</span>`;
   return h;
 }
 
@@ -125,8 +121,8 @@ function avatarHTML(picture, name, cls = 'avatar') {
 }
 
 function displayNameOf(u) {
-  if (!u) return 'مستخدم';
-  return u.display_name || u.username || 'مستخدم';
+  if (!u) return 'User';
+  return u.display_name || u.username || 'User';
 }
 
 function attachBadgeClick(scope) {
@@ -141,17 +137,15 @@ function attachBadgeClick(scope) {
   });
 }
 
-/* ============ Sort Messages by time ============ */
 function sortMessagesDOM() {
   const items = [...messagesEl.querySelectorAll('.msg')];
   items.sort((a, b) => (+a.dataset.ts || 0) - (+b.dataset.ts || 0));
   items.forEach(el => messagesEl.appendChild(el));
 }
 
-/* ============ Render Message (Avatar OUTSIDE bubble) ============ */
 function renderMessage(m) {
   if (messageMap.has(m.id)) return;
-  const isOwn = m.user_id === me.id;
+  const isOwn = me && m.user_id === me.id;
 
   const el = document.createElement('div');
   el.className = 'msg' + (isOwn ? ' own' : '') + (m.is_deleted ? ' deleted' : '');
@@ -180,7 +174,7 @@ function renderMessage(m) {
       </div>` : ''}
       <div class="msg-bubble">
         ${replyHTML}
-        <div class="msg-content">${m.is_deleted ? 'تم حذف الرسالة' : escapeHTML(m.content || '').replace(/\n/g, '<br>')}</div>
+        <div class="msg-content">${m.is_deleted ? 'Message deleted' : escapeHTML(m.content || '').replace(/\n/g, '<br>')}</div>
         <div class="msg-time">${formatTime(m.created_at)}</div>
       </div>
     </div>
@@ -210,7 +204,6 @@ function formatTime(ts) {
   return new Date(ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
 }
 
-/* ============ Swipe Reply ============ */
 function attachSwipe(bodyEl, m) {
   if (!bodyEl) return;
   const bubble = bodyEl.querySelector('.msg-bubble');
@@ -218,7 +211,7 @@ function attachSwipe(bodyEl, m) {
 
   let startX = 0, startY = 0, curX = 0, active = false, decided = false, horizontal = false;
   const TH = 55;
-  const dir = m.user_id === me.id ? -1 : 1;
+  const dir = (me && m.user_id === me.id) ? -1 : 1;
 
   bodyEl.addEventListener('touchstart', (e) => {
     if (e.touches.length !== 1 || m.is_deleted) return;
@@ -253,7 +246,6 @@ function attachSwipe(bodyEl, m) {
   });
 }
 
-/* ============ Reply ============ */
 function startReply(m) {
   if (m.is_deleted) return;
   replyTarget = m;
@@ -268,7 +260,6 @@ cancelReply?.addEventListener('click', () => {
   replyBar.classList.add('hidden');
 });
 
-/* ============ Scroll ============ */
 function scrollToBottom() {
   requestAnimationFrame(() => { messagesEl.scrollTop = messagesEl.scrollHeight; });
 }
@@ -284,7 +275,6 @@ function scrollToMsg(id) {
   setTimeout(() => { b.style.boxShadow = old; }, 900);
 }
 
-/* ============ Poll Messages ============ */
 async function pollMessages() {
   try {
     const url = lastTimestamp > 0 ? `/api/messages?after=${lastTimestamp}` : '/api/messages?limit=50';
@@ -310,31 +300,40 @@ async function pollMessages() {
 }
 
 function updateChatLock() {
-  if (!chatOpen && !me.isAdmin) {
+  if (!chatOpen && me && !me.isAdmin) {
     input.disabled = true;
     sendBtn.disabled = true;
-    input.placeholder = 'الشات مغلق';
+    input.placeholder = 'Chat closed';
   } else {
     input.disabled = false;
     sendBtn.disabled = false;
-    input.placeholder = 'اكتب رسالتك...';
+    input.placeholder = 'Write a message...';
   }
 }
 
-/* ============ Send ============ */
-composer?.addEventListener('submit', async (e) => {
-  e.preventDefault();
+/* ============ SEND (fixed) ============ */
+async function sendMessage() {
+  if (!input || !sendBtn) return;
   const content = input.value.trim();
   if (!content) return;
+
   sendBtn.disabled = true;
   try {
     const body = { content };
     if (replyTarget) body.reply_to = replyTarget.id;
-    const data = await api('/api/messages', { method: 'POST', body: JSON.stringify(body) });
+
+    const data = await api('/api/messages', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+
+    if (!data || !data.message) throw new Error('Invalid response');
+
     input.value = '';
     input.style.height = 'auto';
     replyTarget = null;
-    replyBar.classList.add('hidden');
+    replyBar?.classList.add('hidden');
+
     if (data.message.created_at > lastTimestamp) lastTimestamp = data.message.created_at;
     renderMessage(data.message);
     sortMessagesDOM();
@@ -344,17 +343,26 @@ composer?.addEventListener('submit', async (e) => {
   } finally {
     sendBtn.disabled = false;
   }
+}
+
+composer?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  sendMessage();
+});
+
+sendBtn?.addEventListener('click', (e) => {
+  e.preventDefault();
+  sendMessage();
 });
 
 input?.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); composer.requestSubmit(); }
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
 });
 input?.addEventListener('input', () => {
   input.style.height = 'auto';
   input.style.height = Math.min(input.scrollHeight, 120) + 'px';
 });
 
-/* ============ Online ============ */
 async function pollOnline() {
   try {
     const data = await api('/api/users?online=1');
@@ -377,7 +385,6 @@ async function pollOnline() {
   } catch (e) {}
 }
 
-/* ============ View Switcher ============ */
 function showView(name) {
   ensureViews();
   const map = { chat: 'chatView', profile: 'profileView', edit: 'editView' };
@@ -388,14 +395,14 @@ function showView(name) {
   if (name === 'chat') scrollBottom();
 }
 
-/* ============ Profile Page ============ */
+/* ============ Profile Page (no blur) ============ */
 async function openProfile(userId) {
   try {
     const data = await api('/api/users?id=' + encodeURIComponent(userId));
     const u = data.user;
-    const isMe = u.id === me.id;
-    const joined = new Date(u.created_at).toLocaleDateString('ar-EG', { year: 'numeric', month: 'long' });
-    const roleText = u.role === 'owner' ? 'المالك' : u.role === 'admin' ? 'أدمن' : 'عضو';
+    const isMe = me && u.id === me.id;
+    const joined = new Date(u.created_at).toLocaleDateString('en-GB', { year: 'numeric', month: 'short' });
+    const roleText = u.role === 'owner' ? 'Owner' : u.role === 'admin' ? 'Admin' : 'Member';
     const roleClass = u.role === 'owner' ? 'owner' : u.role === 'admin' ? 'admin' : 'member';
 
     const coverStyle = u.cover
@@ -407,7 +414,7 @@ async function openProfile(userId) {
       actionsHTML = `
         <button class="btn-primary" id="profileEditBtn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-          تعديل الملف
+          Edit Profile
         </button>
       `;
     }
@@ -419,7 +426,7 @@ async function openProfile(userId) {
         <button class="icon-btn" id="profileBack">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
         </button>
-        <h2>الملف الشخصي</h2>
+        <h2>Profile</h2>
       </div>
 
       <div class="profile-hero">
@@ -435,20 +442,20 @@ async function openProfile(userId) {
               <div class="profile-username">@${escapeHTML(u.username)}</div>
               <div class="profile-role-line">
                 <span class="role-chip ${roleClass}">${roleText}</span>
-                ${u.verified ? '<span class="role-chip verified">موثق</span>' : ''}
+                ${u.verified ? '<span class="role-chip verified">Verified</span>' : ''}
               </div>
             </div>
           </div>
 
           <div class="profile-bio-block">
-            <span class="bio-label">نبذة</span>
+            <span class="bio-label">Bio</span>
             ${u.bio ? escapeHTML(u.bio) : ''}
           </div>
 
           <div class="profile-stats">
-            <div class="pstat"><div class="pstat-value">0</div><div class="pstat-label">رسالة</div></div>
-            <div class="pstat"><div class="pstat-value">0</div><div class="pstat-label">متابع</div></div>
-            <div class="pstat"><div class="pstat-value">${days}</div><div class="pstat-label">يوم</div></div>
+            <div class="pstat"><div class="pstat-value">0</div><div class="pstat-label">Messages</div></div>
+            <div class="pstat"><div class="pstat-value">0</div><div class="pstat-label">Followers</div></div>
+            <div class="pstat"><div class="pstat-value">${days}</div><div class="pstat-label">Days</div></div>
           </div>
 
           <div class="profile-actions">${actionsHTML}</div>
@@ -458,7 +465,7 @@ async function openProfile(userId) {
 
     ensureViews();
     const box = document.getElementById('profileContent');
-    if (!box) { toast('خطأ: profileContent مش موجود', 'bad'); return; }
+    if (!box) { toast('Error: profileContent missing', 'bad'); return; }
     box.innerHTML = html;
     attachBadgeClick(box);
     showView('profile');
@@ -469,14 +476,32 @@ async function openProfile(userId) {
 }
 
 /* ============ Edit Page ============ */
-const avatarPresets = [
-  'https://api.dicebear.com/7.x/avataaars/svg?seed=B7R',
-  'https://api.dicebear.com/7.x/avataaars/svg?seed=Ahmed',
-  'https://api.dicebear.com/7.x/avataaars/svg?seed=Sara',
-  'https://api.dicebear.com/7.x/avataaars/svg?seed=Layla',
-  'https://api.dicebear.com/7.x/avataaars/svg?seed=Yousef',
-  'https://api.dicebear.com/7.x/avataaars/svg?seed=Mohamed',
-];
+async function fileToDataURL(file, maxSize = 200, quality = 0.75) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > height) {
+          if (width > maxSize) { height = height * (maxSize / width); width = maxSize; }
+        } else {
+          if (height > maxSize) { width = width * (maxSize / height); height = maxSize; }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = reject;
+      img.src = e.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
 
 async function openEdit() {
   try {
@@ -493,7 +518,7 @@ async function openEdit() {
         <button class="icon-btn" id="backFromEdit">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
         </button>
-        <h2>تعديل الملف الشخصي</h2>
+        <h2>Edit Profile</h2>
       </div>
 
       <div class="edit-form">
@@ -504,57 +529,69 @@ async function openEdit() {
               <span id="editPreviewName">${escapeHTML(u.display_name || u.username)}</span>
               <span>${badgesFor(u)}</span>
             </div>
-            <div class="edit-preview-hint">معاينة مباشرة</div>
+            <div class="edit-preview-hint">Live preview</div>
           </div>
         </div>
 
         <div>
           <label class="field-label">
-            اليوزر @
-            ${userCdDays > 0 ? `<span class="field-note">مقفول ${userCdDays} يوم</span>` : ''}
+            Username @
+            ${userCdDays > 0 ? `<span class="field-note">locked ${userCdDays}d</span>` : ''}
           </label>
-          <input type="text" class="field" id="editUsername" maxlength="20" value="${escapeAttr(u.username)}" ${userCdDays > 0 ? 'disabled' : ''} placeholder="username" />
-          <div class="field-hint"><span>إنجليزي وأرقام و _ فقط (3-20)</span><span id="userCount"></span></div>
+          <input type="text" class="field" id="editUsername" maxlength="8" value="${escapeAttr(u.username)}" ${userCdDays > 0 ? 'disabled' : ''} placeholder="username" />
+          <div class="field-hint"><span>lowercase, a-z 0-9 _ (max 8)</span><span id="userCount"></span></div>
         </div>
 
         <div>
           <label class="field-label">
-            الاسم الظاهر
-            ${nameCdDays > 0 ? `<span class="field-note">مقفول ${nameCdDays} يوم</span>` : ''}
+            Display Name
+            ${nameCdDays > 0 ? `<span class="field-note">locked ${nameCdDays}d</span>` : ''}
           </label>
           <input type="text" class="field" id="editName" maxlength="30" value="${escapeAttr(u.display_name || u.username)}" ${nameCdDays > 0 ? 'disabled' : ''} />
           <div class="field-hint"><span></span><span id="nameCount">0/30</span></div>
         </div>
 
         <div>
-          <label class="field-label">رابط الصورة الشخصية</label>
-          <input type="url" class="field" id="editPicture" value="${escapeAttr(u.picture || '')}" placeholder="https://..." />
-          <div class="field-hint">اتركه فاضي لو مش عايز صورة</div>
+          <label class="field-label">Avatar</label>
+          <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.5rem;">
+            <label class="btn-ghost" style="cursor:pointer;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:1rem;height:1rem"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
+              Upload from device
+              <input type="file" id="avatarFile" accept="image/*" style="display:none" />
+            </label>
+          </div>
+          <input type="url" class="field" id="editPicture" value="${escapeAttr(u.picture || '')}" placeholder="or paste URL https://..." />
           <div class="avatar-choices" id="avatarPresets"></div>
         </div>
 
         <div>
-          <label class="field-label">رابط صورة الغلاف</label>
-          <input type="url" class="field" id="editCover" value="${escapeAttr(u.cover || '')}" placeholder="https://..." />
-          <div class="field-hint">صورة الخلفية في البروفايل</div>
+          <label class="field-label">Cover Image</label>
+          <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.5rem;">
+            <label class="btn-ghost" style="cursor:pointer;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:1rem;height:1rem"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
+              Upload from device
+              <input type="file" id="coverFile" accept="image/*" style="display:none" />
+            </label>
+          </div>
+          <input type="url" class="field" id="editCover" value="${escapeAttr(u.cover || '')}" placeholder="or paste URL https://..." />
         </div>
 
         <div>
-          <label class="field-label">النبذة</label>
-          <textarea class="field" id="editBio" maxlength="300" rows="3" placeholder="اكتب نبذة قصيرة عنك...">${escapeHTML(u.bio || '')}</textarea>
-          <div class="field-hint"><span>تظهر في ملفك الشخصي</span><span id="bioCount">0/300</span></div>
+          <label class="field-label">Bio</label>
+          <textarea class="field" id="editBio" maxlength="300" rows="3" placeholder="Write a short bio...">${escapeHTML(u.bio || '')}</textarea>
+          <div class="field-hint"><span></span><span id="bioCount">0/300</span></div>
         </div>
 
         <div class="edit-footer">
-          <button class="btn-ghost" id="cancelEdit">إلغاء</button>
-          <button class="btn-primary" id="saveEdit">حفظ التعديلات</button>
+          <button class="btn-ghost" id="cancelEdit">Cancel</button>
+          <button class="btn-primary" id="saveEdit">Save Changes</button>
         </div>
       </div>
     `;
 
     ensureViews();
     const box = document.getElementById('editContent');
-    if (!box) { toast('خطأ: editContent مش موجود', 'bad'); return; }
+    if (!box) { toast('Error: editContent missing', 'bad'); return; }
     box.innerHTML = html;
     showView('edit');
 
@@ -562,10 +599,10 @@ async function openEdit() {
     const pvName = box.querySelector('#editPreviewName');
 
     function updatePreview() {
-      const name = box.querySelector('#editName').value.trim() || 'مستخدم';
+      const name = box.querySelector('#editName').value.trim() || 'User';
       const pic = box.querySelector('#editPicture').value.trim();
       if (pic) {
-        pvAv.style.backgroundImage = `url('${pic}')`;
+        pvAv.style.backgroundImage = `url('${pic.replace(/'/g, '')}')`;
         pvAv.textContent = '';
       } else {
         pvAv.style.backgroundImage = '';
@@ -575,16 +612,29 @@ async function openEdit() {
     }
 
     function updateCounts() {
+      const un = box.querySelector('#editUsername').value.length;
       const n = box.querySelector('#editName').value.length;
       const b = box.querySelector('#editBio').value.length;
+      const uC = box.querySelector('#userCount');
+      if (uC) uC.textContent = `${un}/8`;
       box.querySelector('#nameCount').textContent = `${n}/30`;
       box.querySelector('#bioCount').textContent = `${b}/300`;
     }
 
+    const presetURLs = [
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=B7R',
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=Ahmed',
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=Sara',
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=Layla',
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=Yousef',
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=Mohamed',
+    ];
+
     function renderPresets() {
       const container = box.querySelector('#avatarPresets');
+      if (!container) return;
       container.innerHTML = '';
-      avatarPresets.forEach(url => {
+      presetURLs.forEach(url => {
         const d = document.createElement('div');
         d.className = 'avatar-choice';
         d.style.backgroundImage = `url('${url}')`;
@@ -602,7 +652,28 @@ async function openEdit() {
     box.querySelector('#editPicture').addEventListener('input', () => { updatePreview(); renderPresets(); });
     box.querySelector('#editBio').addEventListener('input', updateCounts);
     box.querySelector('#editUsername').addEventListener('input', (e) => {
-      e.target.value = e.target.value.replace(/[^a-z0-9_]/gi, '').toLowerCase();
+      e.target.value = e.target.value.replace(/[^a-z0-9_]/g, '').toLowerCase().slice(0, 8);
+      updateCounts();
+    });
+
+    box.querySelector('#avatarFile').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const dataURL = await fileToDataURL(file, 200, 0.75);
+        box.querySelector('#editPicture').value = dataURL;
+        updatePreview();
+        renderPresets();
+      } catch (err) { toast('Failed to load image', 'bad'); }
+    });
+
+    box.querySelector('#coverFile').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const dataURL = await fileToDataURL(file, 800, 0.7);
+        box.querySelector('#editCover').value = dataURL;
+      } catch (err) { toast('Failed to load image', 'bad'); }
     });
 
     box.querySelector('#backFromEdit').addEventListener('click', () => showView('chat'));
@@ -618,7 +689,7 @@ async function openEdit() {
       };
       try {
         await api('/api/users/me', { method: 'POST', body: JSON.stringify(body) });
-        toast('تم الحفظ', 'ok');
+        toast('Saved', 'ok');
         const fresh = await api('/api/users/me');
         me = fresh.user;
         localStorage.setItem('majlis_user', JSON.stringify(me));
@@ -645,10 +716,10 @@ function renderSidebarUser() {
     ${avatarHTML(me.picture, me.display_name || me.username)}
     <div class="user-info">
       <div class="user-name">
-        <span>${escapeHTML(me.display_name || me.username || 'مستخدم')}</span>
+        <span>${escapeHTML(me.display_name || me.username || 'User')}</span>
         ${badgesFor(me)}
       </div>
-      <div class="user-status"><span class="live-dot"></span><span>متصل</span></div>
+      <div class="user-status"><span class="live-dot"></span><span>Online</span></div>
     </div>
   `;
   attachBadgeClick(box);
