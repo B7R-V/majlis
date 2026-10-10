@@ -11,16 +11,11 @@ try {
 } catch { me = null; }
 
 if (!token || !me || !me.isAdmin) {
-  document.documentElement.innerHTML = '';
-  window.location.replace('/chat.html');
+  window.location.replace('/chat');
+  throw new Error('Forbidden');
 }
 
-const guardScreen = $('#guardScreen');
-const contentScreen = $('#adminContent');
-const forbiddenScreen = $('#forbiddenScreen');
-
-guardScreen?.classList.add('hidden');
-contentScreen?.classList.remove('hidden');
+document.getElementById('adminContent').style.visibility = 'visible';
 
 const toastEl = $('#toast');
 let toastTimer;
@@ -45,8 +40,8 @@ function avatarHTML(picture, name) {
 
 function badgesFor(u) {
   let h = '';
-  if (u.role === 'owner') h += '<span class="badge owner" data-tip="Owner"><svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5z"/></svg></span>';
-  else if (u.role === 'admin') h += '<span class="badge admin" data-tip="Admin"><svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg></span>';
+  if (u.role === 'owner') h += '<span class="badge owner"><svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5z"/></svg></span>';
+  else if (u.role === 'admin') h += '<span class="badge admin"><svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg></span>';
   return h;
 }
 
@@ -61,7 +56,7 @@ const api = (path, opts = {}) =>
   }).then(async (r) => {
     const data = await r.json().catch(() => ({}));
     if (r.status === 401 || r.status === 403) {
-      window.location.replace('/chat.html');
+      window.location.replace('/chat');
       throw new Error('Forbidden');
     }
     if (!r.ok || !data.ok) throw new Error(data.error || 'Error');
