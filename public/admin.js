@@ -10,19 +10,17 @@ try {
   }
 } catch { me = null; }
 
+if (!token || !me || !me.isAdmin) {
+  document.documentElement.innerHTML = '';
+  window.location.replace('/chat.html');
+}
+
 const guardScreen = $('#guardScreen');
 const contentScreen = $('#adminContent');
 const forbiddenScreen = $('#forbiddenScreen');
 
-/* Guard: no flash */
-if (!token || !me || !me.isAdmin) {
-  guardScreen?.classList.add('hidden');
-  forbiddenScreen?.classList.remove('hidden');
-} else {
-  guardScreen?.classList.add('hidden');
-  contentScreen?.classList.remove('hidden');
-  startAdmin();
-}
+guardScreen?.classList.add('hidden');
+contentScreen?.classList.remove('hidden');
 
 const toastEl = $('#toast');
 let toastTimer;
@@ -63,9 +61,7 @@ const api = (path, opts = {}) =>
   }).then(async (r) => {
     const data = await r.json().catch(() => ({}));
     if (r.status === 401 || r.status === 403) {
-      guardScreen?.classList.add('hidden');
-      contentScreen?.classList.add('hidden');
-      forbiddenScreen?.classList.remove('hidden');
+      window.location.replace('/chat.html');
       throw new Error('Forbidden');
     }
     if (!r.ok || !data.ok) throw new Error(data.error || 'Error');
@@ -81,7 +77,6 @@ const toggleChatBtn = $('#toggleChatBtn');
 let chatOpen = true;
 let allUsers = [];
 
-/* Theme */
 const savedTheme = localStorage.getItem('majlis_theme') || 'dark';
 document.documentElement.setAttribute('data-theme', savedTheme);
 document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
@@ -292,7 +287,5 @@ searchUsers?.addEventListener('input', () => {
 });
 filterUsers?.addEventListener('change', renderUsers);
 
-function startAdmin() {
-  loadAll();
-  setInterval(loadAll, 15000);
-}
+loadAll();
+setInterval(loadAll, 15000);
