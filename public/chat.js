@@ -12,6 +12,30 @@ try {
   }
 } catch (e) { me = null; }
 
+/* ============ Ensure Views Exist (self-healing) ============ */
+function ensureViews() {
+  if (!document.getElementById('profileView')) {
+    const pv = document.createElement('div');
+    pv.className = 'view hidden';
+    pv.id = 'profileView';
+    pv.innerHTML = '<div class="profile-wrap" id="profileContent"></div>';
+    document.body.appendChild(pv);
+  }
+  if (!document.getElementById('editView')) {
+    const ev = document.createElement('div');
+    ev.className = 'view hidden';
+    ev.id = 'editView';
+    ev.innerHTML = '<div class="edit-wrap" id="editContent"></div>';
+    document.body.appendChild(ev);
+  }
+  if (!document.getElementById('sidebarBackdrop')) {
+    const sb = document.createElement('div');
+    sb.className = 'sidebar-backdrop';
+    sb.id = 'sidebarBackdrop';
+    document.body.appendChild(sb);
+  }
+}
+
 const messagesEl = $('#messages');
 const composer = $('#composer');
 const input = $('#messageInput');
@@ -23,7 +47,6 @@ const cancelReply = $('#cancelReply');
 const onlineList = $('#onlineList');
 const onlineCount = $('#onlineCount');
 const sidebar = $('#sidebar');
-const sidebarBackdrop = $('#sidebarBackdrop');
 const menuBtn = $('#menuBtn');
 const adminPanelBtn = $('#adminPanelBtn');
 
@@ -51,17 +74,18 @@ const api = (path, opts = {}) =>
     return data;
   });
 
-/* Toast */
+/* ============ Toast ============ */
 const toastEl = $('#toast');
 let toastTimer;
 function toast(msg, type = '') {
+  if (!toastEl) return;
   clearTimeout(toastTimer);
   toastEl.textContent = msg;
   toastEl.className = 'toast show ' + type;
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2500);
 }
 
-/* Theme */
+/* ============ Theme ============ */
 const savedTheme = localStorage.getItem('majlis_theme') || 'dark';
 document.documentElement.setAttribute('data-theme', savedTheme);
 document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
@@ -73,7 +97,7 @@ document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
   });
 });
 
-/* Badges */
+/* ============ Badges ============ */
 const BADGE_SVG = {
   owner: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z"/></svg>',
   admin: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>',
@@ -117,14 +141,14 @@ function attachBadgeClick(scope) {
   });
 }
 
-/* Sort messages by timestamp */
+/* ============ Sort Messages by time ============ */
 function sortMessagesDOM() {
   const items = [...messagesEl.querySelectorAll('.msg')];
   items.sort((a, b) => (+a.dataset.ts || 0) - (+b.dataset.ts || 0));
   items.forEach(el => messagesEl.appendChild(el));
 }
 
-/* Render Message — Avatar OUTSIDE bubble (WhatsApp style) */
+/* ============ Render Message (Avatar OUTSIDE bubble) ============ */
 function renderMessage(m) {
   if (messageMap.has(m.id)) return;
   const isOwn = m.user_id === me.id;
@@ -186,7 +210,7 @@ function formatTime(ts) {
   return new Date(ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
 }
 
-/* Swipe reply */
+/* ============ Swipe Reply ============ */
 function attachSwipe(bodyEl, m) {
   if (!bodyEl) return;
   const bubble = bodyEl.querySelector('.msg-bubble');
@@ -229,6 +253,7 @@ function attachSwipe(bodyEl, m) {
   });
 }
 
+/* ============ Reply ============ */
 function startReply(m) {
   if (m.is_deleted) return;
   replyTarget = m;
@@ -243,6 +268,7 @@ cancelReply?.addEventListener('click', () => {
   replyBar.classList.add('hidden');
 });
 
+/* ============ Scroll ============ */
 function scrollToBottom() {
   requestAnimationFrame(() => { messagesEl.scrollTop = messagesEl.scrollHeight; });
 }
@@ -258,7 +284,7 @@ function scrollToMsg(id) {
   setTimeout(() => { b.style.boxShadow = old; }, 900);
 }
 
-/* Poll messages */
+/* ============ Poll Messages ============ */
 async function pollMessages() {
   try {
     const url = lastTimestamp > 0 ? `/api/messages?after=${lastTimestamp}` : '/api/messages?limit=50';
@@ -295,7 +321,7 @@ function updateChatLock() {
   }
 }
 
-/* Send */
+/* ============ Send ============ */
 composer?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const content = input.value.trim();
@@ -328,7 +354,7 @@ input?.addEventListener('input', () => {
   input.style.height = Math.min(input.scrollHeight, 120) + 'px';
 });
 
-/* Online */
+/* ============ Online ============ */
 async function pollOnline() {
   try {
     const data = await api('/api/users?online=1');
@@ -351,18 +377,18 @@ async function pollOnline() {
   } catch (e) {}
 }
 
-/* ============ Views ============ */
-const views = {
-  chat: $('#chatView'),
-  profile: $('#profileView'),
-  edit: $('#editView'),
-};
+/* ============ View Switcher ============ */
 function showView(name) {
-  Object.entries(views).forEach(([k, v]) => v && v.classList.toggle('hidden', k !== name));
+  ensureViews();
+  const map = { chat: 'chatView', profile: 'profileView', edit: 'editView' };
+  Object.entries(map).forEach(([k, id]) => {
+    const v = document.getElementById(id);
+    if (v) v.classList.toggle('hidden', k !== name);
+  });
   if (name === 'chat') scrollBottom();
 }
 
-/* ============ PROFILE PAGE ============ */
+/* ============ Profile Page ============ */
 async function openProfile(userId) {
   try {
     const data = await api('/api/users?id=' + encodeURIComponent(userId));
@@ -385,6 +411,8 @@ async function openProfile(userId) {
         </button>
       `;
     }
+
+    const days = Math.max(1, Math.floor((Date.now() - u.created_at) / 86400000));
 
     const html = `
       <div class="edit-header" style="margin-bottom:1rem">
@@ -420,7 +448,7 @@ async function openProfile(userId) {
           <div class="profile-stats">
             <div class="pstat"><div class="pstat-value">0</div><div class="pstat-label">رسالة</div></div>
             <div class="pstat"><div class="pstat-value">0</div><div class="pstat-label">متابع</div></div>
-            <div class="pstat"><div class="pstat-value">${Math.floor((Date.now() - u.created_at) / 86400000) || 0}</div><div class="pstat-label">يوم</div></div>
+            <div class="pstat"><div class="pstat-value">${days}</div><div class="pstat-label">يوم</div></div>
           </div>
 
           <div class="profile-actions">${actionsHTML}</div>
@@ -428,7 +456,9 @@ async function openProfile(userId) {
       </div>
     `;
 
-    const box = $('#profileContent');
+    ensureViews();
+    const box = document.getElementById('profileContent');
+    if (!box) { toast('خطأ: profileContent مش موجود', 'bad'); return; }
     box.innerHTML = html;
     attachBadgeClick(box);
     showView('profile');
@@ -438,7 +468,7 @@ async function openProfile(userId) {
   } catch (e) { toast(e.message, 'bad'); }
 }
 
-/* ============ EDIT PAGE ============ */
+/* ============ Edit Page ============ */
 const avatarPresets = [
   'https://api.dicebear.com/7.x/avataaars/svg?seed=B7R',
   'https://api.dicebear.com/7.x/avataaars/svg?seed=Ahmed',
@@ -522,7 +552,9 @@ async function openEdit() {
       </div>
     `;
 
-    const box = $('#editContent');
+    ensureViews();
+    const box = document.getElementById('editContent');
+    if (!box) { toast('خطأ: editContent مش موجود', 'bad'); return; }
     box.innerHTML = html;
     showView('edit');
 
@@ -607,7 +639,7 @@ async function openEdit() {
 
 /* ============ Sidebar ============ */
 function renderSidebarUser() {
-  const box = $('#sidebarUser');
+  const box = document.getElementById('sidebarUser');
   if (!box || !me) return;
   box.innerHTML = `
     ${avatarHTML(me.picture, me.display_name || me.username)}
@@ -620,21 +652,31 @@ function renderSidebarUser() {
     </div>
   `;
   attachBadgeClick(box);
-  box.addEventListener('click', () => openProfile(me.id));
+  box.onclick = () => openProfile(me.id);
 }
 
-menuBtn?.addEventListener('click', () => { sidebar.classList.add('open'); sidebarBackdrop.classList.add('show'); });
-sidebarBackdrop?.addEventListener('click', () => { sidebar.classList.remove('open'); sidebarBackdrop.classList.remove('show'); });
+menuBtn?.addEventListener('click', () => {
+  const sb = document.getElementById('sidebarBackdrop');
+  sidebar.classList.add('open');
+  sb?.classList.add('show');
+});
 
-$('#goProfileBtn')?.addEventListener('click', () => { openProfile(me.id); sidebar.classList.remove('open'); sidebarBackdrop.classList.remove('show'); });
-$('#mobileProfileBtn')?.addEventListener('click', () => openProfile(me.id));
+document.addEventListener('click', (e) => {
+  if (e.target.id === 'sidebarBackdrop') {
+    sidebar.classList.remove('open');
+    e.target.classList.remove('show');
+  }
+});
 
-if (me && me.isAdmin) {
-  adminPanelBtn?.classList.remove('hidden');
-  adminPanelBtn?.addEventListener('click', () => { window.location.href = '/admin.html'; });
-}
+document.getElementById('goProfileBtn')?.addEventListener('click', () => {
+  openProfile(me.id);
+  sidebar.classList.remove('open');
+  document.getElementById('sidebarBackdrop')?.classList.remove('show');
+});
 
-$('#logoutBtn')?.addEventListener('click', () => {
+document.getElementById('mobileProfileBtn')?.addEventListener('click', () => openProfile(me.id));
+
+document.getElementById('logoutBtn')?.addEventListener('click', () => {
   localStorage.removeItem('majlis_token');
   localStorage.removeItem('majlis_user');
   window.location.href = '/';
@@ -642,6 +684,8 @@ $('#logoutBtn')?.addEventListener('click', () => {
 
 /* ============ Init ============ */
 async function init() {
+  ensureViews();
+
   if (!me || !me.id) {
     try {
       const data = await api('/api/users/me');
