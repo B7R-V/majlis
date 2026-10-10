@@ -359,3 +359,47 @@
   .user-actions { width: 100%; justify-content: flex-end; }
   .user-action { font-size: .7rem; padding: .4rem .6rem; }
                  }
+.guard-screen {
+  position: fixed; inset: 0;
+  display: grid; place-items: center;
+  background: var(--canvas);
+  z-index: 9999;
+}
+.guard-spinner {
+  width: 2.5rem; height: 2.5rem;
+  border: 3px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.forbidden-screen {
+  min-height: 100dvh;
+  display: grid; place-items: center;
+  padding: 2rem 1rem;
+  background: var(--canvas);
+}
+.forbidden-card {
+  text-align: center;
+  max-width: 400px;
+  background: var(--surface);
+  border: 1px solid rgba(209,90,90,.3);
+  border-radius: 1rem;
+  padding: 2rem 1.5rem;
+}
+.forbidden-icon {
+  width: 4rem; height: 4rem;
+  margin: 0 auto 1rem;
+  border-radius: 50%;
+  background: rgba(209,90,90,.1);
+  border: 2px solid rgba(209,90,90,.3);
+  display: grid; place-items: center;
+  color: var(--bad);
+}
+.forbidden-icon svg { width: 2rem; height: 2rem; }
+.forbidden-card h1 {
+  font-size: 1.4rem; font-weight: 700;
+  color: var(--bad); margin-bottom: .5rem;
+}
+.forbidden-card p { color: var(--text-2); font-size: .9rem; margin-bottom: 1rem; } 
