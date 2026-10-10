@@ -22,7 +22,7 @@ async function handleGet(req, res, user) {
   let sql, args;
   if (after > 0) {
     sql = `SELECT m.id, m.content, m.reply_to, m.created_at, m.is_deleted,
-                  m.user_id, u.username, u.picture, u.role, u.verified
+                  m.user_id, u.username, u.display_name, u.picture, u.role, u.verified
            FROM messages m
            LEFT JOIN users u ON u.id = m.user_id
            WHERE m.created_at > ?
@@ -32,7 +32,7 @@ async function handleGet(req, res, user) {
   } else {
     sql = `SELECT * FROM (
              SELECT m.id, m.content, m.reply_to, m.created_at, m.is_deleted,
-                    m.user_id, u.username, u.picture, u.role, u.verified
+                    m.user_id, u.username, u.display_name, u.picture, u.role, u.verified
              FROM messages m
              LEFT JOIN users u ON u.id = m.user_id
              ORDER BY m.created_at DESC
@@ -47,6 +47,7 @@ async function handleGet(req, res, user) {
     id: row.id,
     user_id: row.user_id,
     username: row.username || 'مستخدم',
+    display_name: row.display_name || row.username || 'مستخدم',
     picture: row.picture || null,
     role: row.role || 'user',
     verified: !!row.verified,
@@ -108,10 +109,16 @@ async function handlePost(req, res, user) {
   });
 
   const u = await db.execute({
-    sql: 'SELECT username, picture, role, verified FROM users WHERE id = ?',
+    sql: 'SELECT username, display_name, picture, role, verified FROM users WHERE id = ?',
     args: [user.sub],
   });
-  const uInfo = u.rows[0] || { username: user.username, picture: null, role: user.role, verified: 0 };
+  const uInfo = u.rows[0] || {
+    username: user.username,
+    display_name: user.username,
+    picture: null,
+    role: user.role,
+    verified: 0,
+  };
 
   return res.status(200).json({
     ok: true,
@@ -119,6 +126,7 @@ async function handlePost(req, res, user) {
       id,
       user_id: user.sub,
       username: uInfo.username,
+      display_name: uInfo.display_name || uInfo.username,
       picture: uInfo.picture,
       role: uInfo.role,
       verified: !!uInfo.verified,
@@ -128,4 +136,4 @@ async function handlePost(req, res, user) {
       created_at: now,
     },
   });
-      }
+    }
