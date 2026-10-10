@@ -35,20 +35,20 @@ const urlParams = new URLSearchParams(location.search);
 const errParam = urlParams.get('error');
 if (errParam) {
   const errMsg = {
-    'auth_failed': 'فشل التحقق من Google',
-    'no_code': 'مفيش كود تحقق',
-    'banned': 'حسابك محظور',
-    'invalid_state': 'جلسة غلط، جرب تاني',
-    'token_exchange': 'فشل تبادل التوكن مع Google',
-    'verify_failed': 'فشل التحقق من هوية Google',
-    'internal': 'خطأ داخلي في السيرفر',
-  }[errParam] || 'حصل خطأ، جرب تاني';
+    'auth_failed': 'Google verification failed',
+    'no_code': 'No verification code',
+    'banned': 'Your account is banned',
+    'invalid_state': 'Invalid session, try again',
+    'token_exchange': 'Token exchange failed',
+    'verify_failed': 'Google identity verification failed',
+    'internal': 'Server error',
+  }[errParam] || 'Error, try again';
   setNote(`[${errParam}] ${errMsg}`);
   history.replaceState({}, '', '/');
 }
 
 if (localStorage.getItem('majlis_token')) {
-  window.location.href = '/chat.html';
+  window.location.href = '/chat';
 }
 
 loginForm?.addEventListener('submit', (e) => {
@@ -56,44 +56,44 @@ loginForm?.addEventListener('submit', (e) => {
   setNote('');
 
   const fd = new FormData(loginForm);
-  const username = fd.get('username').trim();
+  const email = fd.get('email').trim().toLowerCase();
   const password = fd.get('password');
 
-  if (!username || !password) {
-    setNote('املأ الحقول كلها');
+  if (!email || !password) {
+    setNote('Fill all fields');
     return;
   }
 
   const btn = loginForm.querySelector('button[type=submit]');
   btn.disabled = true;
-  setNote('جاري الدخول...', true);
+  setNote('Logging in...', true);
 
   fetch('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ email, password }),
   })
     .then(async (r) => {
       const data = await r.json().catch(() => ({}));
-      if (!r.ok || !data.ok) throw new Error(data.error || 'فشل الدخول');
+      if (!r.ok || !data.ok) throw new Error(data.error || 'Login failed');
       return data;
     })
     .then((data) => {
       localStorage.setItem('majlis_token', data.token);
       localStorage.setItem('majlis_user', JSON.stringify(data.user));
-      setNote('جاري الدخول....', true);
-      toast('أهلاً بيك', 'ok');
-      setTimeout(() => { window.location.href = '/chat.html'; }, 400);
+      setNote('Success, entering...', true);
+      toast('Welcome', 'ok');
+      setTimeout(() => { window.location.href = '/chat'; }, 400);
     })
     .catch((err) => {
       btn.disabled = false;
-      setNote(err.message || 'اسم أو كلمة سر غلط');
+      setNote(err.message || 'Invalid credentials');
     });
 });
 
 googleBtn?.addEventListener('click', () => {
   setNote('');
   googleBtn.disabled = true;
-  setNote('جاري التوجيه', true);
+  setNote('Redirecting to Google...', true);
   window.location.href = '/api/auth/google-start';
 });
