@@ -731,3 +731,108 @@
   .chat-topbar { padding: .6rem .75rem; }
   .profile-modal { max-width: 90vw; }
   }
+/* ===== Badge Tooltip on Click ===== */
+.badge { cursor: pointer; transition: transform .15s var(--tr); }
+.badge.tip-open::after {
+  opacity: 1 !important;
+  transform: translateX(-50%) scale(1) !important;
+}
+.badge:hover { transform: scale(1.15); }
+
+/* ===== Message Author with Avatar ===== */
+.msg-author {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  margin-bottom: .35rem;
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--accent-hi);
+}
+
+.msg-avatar {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  background: var(--surface-3);
+  background-size: cover;
+  background-position: center;
+  display: grid;
+  place-items: center;
+  font-size: .6rem;
+  font-weight: 700;
+  color: var(--text-2);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.msg-author-name {
+  color: var(--accent-hi);
+  font-weight: 600;
+}
+
+/* ===== Profile Cover ===== */
+.profile-cover {
+  height: 120px;
+  background:
+    radial-gradient(circle at 30% 40%, rgba(91,138,196,.35), transparent 60%),
+    radial-gradient(circle at 70% 60%, rgba(167,139,250,.25), transparent 60%),
+    linear-gradient(135deg, var(--surface-3), var(--surface-2));
+  border-radius: .9rem .9rem 0 0;
+  position: relative;
+}
+
+.profile-header { padding: 1rem 1.25rem .75rem; text-align: center; position: relative; }
+.profile-header .avatar-lg {
+  margin: -3rem auto .85rem;
+  border: 4px solid var(--surface);
+  position: relative;
+  z-index: 1;
+}
+
+.profile-username {
+  font-family: var(--mono);
+  font-size: .85rem;
+  color: var(--text-3);
+  margin-top: .35rem;
+}
+
+/* ===== Edit Modal ===== */
+.field-note {
+  font-size: .7rem;
+  color: var(--warn);
+  font-weight: 500;
+  margin-inline-start: .35rem;
+}
+
+.field-hint {
+  font-size: .7rem;
+  color: var(--text-4);
+  margin-top: -.5rem;
+  margin-bottom: .85rem;
+}
+
+.field:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+.modal { max-width: 480px; padding: 1.5rem; }
+.modal .field { width: 100%; margin-bottom: .35rem; }
+.modal .field-label {
+  display: block;
+  margin-top: .85rem;
+  margin-bottom: .35rem;
+}
+.modal .field-label:first-child { margin-top: 0; }
+.modal textarea.field { resize: vertical; min-height: 5rem; }
+
+.modal-actions { display: flex; gap: .5rem; justify-content: flex-end; margin-top: 1rem; }
+
+.btn-ghost {
+  padding: .65rem 1.25rem; border-radius: .5rem;
+  background: var(--surface-2); border: 1px solid var(--border);
+  color: var(--text-2); font-size: .88rem; font-weight: 500;
+  transition: all .2s var(--tr);
+}
+.btn-ghost:hover { background: var(--surface-3); border-color: var(--border-hi); color: var(--text); }
