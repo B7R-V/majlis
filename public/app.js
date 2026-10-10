@@ -39,8 +39,11 @@ if (errParam) {
     'no_code': 'مفيش كود تحقق',
     'banned': 'حسابك محظور',
     'invalid_state': 'جلسة غلط، جرب تاني',
+    'token_exchange': 'فشل تبادل التوكن مع Google',
+    'verify_failed': 'فشل التحقق من هوية Google',
+    'internal': 'خطأ داخلي في السيرفر',
   }[errParam] || 'حصل خطأ، جرب تاني';
-  setNote(errMsg);
+  setNote(`[${errParam}] ${errMsg}`);
   history.replaceState({}, '', '/');
 }
 
@@ -78,7 +81,7 @@ loginForm?.addEventListener('submit', (e) => {
     .then((data) => {
       localStorage.setItem('majlis_token', data.token);
       localStorage.setItem('majlis_user', JSON.stringify(data.user));
-      setNote('جاري الدخول', true);
+      setNote('جاري الدخول....', true);
       toast('أهلاً بيك', 'ok');
       setTimeout(() => { window.location.href = '/chat.html'; }, 400);
     })
