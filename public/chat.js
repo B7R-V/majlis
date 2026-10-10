@@ -12,29 +12,6 @@ try {
   }
 } catch (e) { me = null; }
 
-function ensureViews() {
-  if (!document.getElementById('profileView')) {
-    const pv = document.createElement('div');
-    pv.className = 'view hidden';
-    pv.id = 'profileView';
-    pv.innerHTML = '<div class="profile-wrap" id="profileContent"></div>';
-    document.body.appendChild(pv);
-  }
-  if (!document.getElementById('editView')) {
-    const ev = document.createElement('div');
-    ev.className = 'view hidden';
-    ev.id = 'editView';
-    ev.innerHTML = '<div class="edit-wrap" id="editContent"></div>';
-    document.body.appendChild(ev);
-  }
-  if (!document.getElementById('sidebarBackdrop')) {
-    const sb = document.createElement('div');
-    sb.className = 'sidebar-backdrop';
-    sb.id = 'sidebarBackdrop';
-    document.body.appendChild(sb);
-  }
-}
-
 const messagesEl = $('#messages');
 const composer = $('#composer');
 const input = $('#messageInput');
@@ -385,7 +362,6 @@ async function pollOnline() {
 }
 
 function showView(name) {
-  ensureViews();
   const map = { chat: 'chatView', profile: 'profileView', edit: 'editView' };
   Object.entries(map).forEach(([k, id]) => {
     const v = document.getElementById(id);
@@ -461,7 +437,6 @@ async function openProfile(userId) {
       </div>
     `;
 
-    ensureViews();
     const box = document.getElementById('profileContent');
     if (!box) { toast('Error: profileContent missing', 'bad'); return; }
     box.innerHTML = html;
@@ -586,7 +561,6 @@ async function openEdit() {
       </div>
     `;
 
-    ensureViews();
     const box = document.getElementById('editContent');
     if (!box) { toast('Error: editContent missing', 'bad'); return; }
     box.innerHTML = html;
@@ -749,26 +723,11 @@ document.getElementById('logoutBtn')?.addEventListener('click', () => {
   window.location.href = '/';
 });
 
-/* ============ ADMIN GUARD (secure) ============ */
-async function goToAdmin() {
-  try {
-    const r = await fetch('/api/admin-start', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + token },
-    });
-    if (!r.ok) {
-      toast('Access denied', 'bad');
-      return;
-    }
-    window.location.href = '/admin';
-  } catch {
-    toast('Access denied', 'bad');
-  }
+function goToAdmin() {
+  window.location.href = '/admin';
 }
 
 async function init() {
-  ensureViews();
-
   if (!me || !me.id) {
     try {
       const data = await api('/api/users/me');
