@@ -1,14 +1,14 @@
 const $ = (s, el = document) => el.querySelector(s);
 
 const token = localStorage.getItem('majlis_token');
-if (!token) { window.location.href = '/'; }
+if (!token) window.location.href = '/';
 
 let me = null;
 try {
   const stored = localStorage.getItem('majlis_user');
   if (stored) {
     const parsed = JSON.parse(stored);
-    if (parsed && typeof parsed === 'object' && parsed.id) me = parsed;
+    if (parsed && parsed.id) me = parsed;
   }
 } catch (e) { me = null; }
 
@@ -25,9 +25,6 @@ const onlineCount = $('#onlineCount');
 const sidebar = $('#sidebar');
 const sidebarBackdrop = $('#sidebarBackdrop');
 const menuBtn = $('#menuBtn');
-const sidebarClose = $('#sidebarClose');
-const profileModal = $('#profileModal');
-const editModal = $('#editModal');
 const adminPanelBtn = $('#adminPanelBtn');
 
 let lastTimestamp = 0;
@@ -54,6 +51,7 @@ const api = (path, opts = {}) =>
     return data;
   });
 
+/* Toast */
 const toastEl = $('#toast');
 let toastTimer;
 function toast(msg, type = '') {
@@ -63,15 +61,19 @@ function toast(msg, type = '') {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2500);
 }
 
+/* Theme */
 const savedTheme = localStorage.getItem('majlis_theme') || 'dark';
 document.documentElement.setAttribute('data-theme', savedTheme);
-$('#themeToggle')?.addEventListener('click', () => {
-  const c = document.documentElement.getAttribute('data-theme');
-  const n = c === 'dark' ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', n);
-  localStorage.setItem('majlis_theme', n);
+document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const c = document.documentElement.getAttribute('data-theme');
+    const n = c === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', n);
+    localStorage.setItem('majlis_theme', n);
+  });
 });
 
+/* Badges */
 const BADGE_SVG = {
   owner: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z"/></svg>',
   admin: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>',
@@ -108,27 +110,27 @@ function attachBadgeClick(scope) {
     b.addEventListener('click', (e) => {
       e.stopPropagation();
       b.classList.add('tip-open');
-      document.querySelectorAll('.badge.tip-open').forEach(x => {
-        if (x !== b) x.classList.remove('tip-open');
-      });
+      document.querySelectorAll('.badge.tip-open').forEach(x => { if (x !== b) x.classList.remove('tip-open'); });
       clearTimeout(b._tipTimer);
       b._tipTimer = setTimeout(() => b.classList.remove('tip-open'), 1800);
     });
   });
 }
 
+/* Sort messages by timestamp */
 function sortMessagesDOM() {
   const items = [...messagesEl.querySelectorAll('.msg')];
   items.sort((a, b) => (+a.dataset.ts || 0) - (+b.dataset.ts || 0));
   items.forEach(el => messagesEl.appendChild(el));
 }
 
+/* Render Message — Avatar OUTSIDE bubble (WhatsApp style) */
 function renderMessage(m) {
   if (messageMap.has(m.id)) return;
-
   const isOwn = m.user_id === me.id;
+
   const el = document.createElement('div');
-  el.className = 'msg' + (isOwn ? ' own' : '') + (m.is_deleted ? ' msg-deleted' : '');
+  el.className = 'msg' + (isOwn ? ' own' : '') + (m.is_deleted ? ' deleted' : '');
   el.dataset.id = m.id;
   el.dataset.ts = m.created_at;
 
@@ -139,20 +141,20 @@ function renderMessage(m) {
       <span class="reply-text">${escapeHTML((parent.content || '').slice(0, 60))}</span>
     </div>` : '';
 
-  const authorHTML = !isOwn && m.username ? `
-    <div class="msg-author" data-user="${escapeAttr(m.user_id)}">
-      ${avatarHTML(m.picture, m.display_name || m.username, 'msg-avatar')}
-      <span class="msg-author-name">${escapeHTML(m.display_name || m.username)}</span>
-      ${badgesFor(m)}
-    </div>` : '';
+  const showAuthor = !isOwn;
 
   el.innerHTML = `
-    <div class="msg-swipe">
-      <div class="msg-swipe-icon">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 17l-5-5 5-5M4 12h16"/></svg>
-      </div>
+    <div class="msg-avatar" data-user="${escapeAttr(m.user_id)}">${
+      m.picture
+        ? `<div style="width:100%;height:100%;background-image:url('${escapeAttr(m.picture)}');background-size:cover;background-position:center;border-radius:50%;"></div>`
+        : escapeHTML((m.display_name || m.username || '?').charAt(0).toUpperCase())
+    }</div>
+    <div class="msg-body">
+      ${showAuthor ? `<div class="msg-author-row" data-user="${escapeAttr(m.user_id)}">
+        <span>${escapeHTML(m.display_name || m.username)}</span>
+        ${badgesFor(m)}
+      </div>` : ''}
       <div class="msg-bubble">
-        ${authorHTML}
         ${replyHTML}
         <div class="msg-content">${m.is_deleted ? 'تم حذف الرسالة' : escapeHTML(m.content || '').replace(/\n/g, '<br>')}</div>
         <div class="msg-time">${formatTime(m.created_at)}</div>
@@ -160,16 +162,12 @@ function renderMessage(m) {
     </div>
   `;
 
-  el.querySelector('.msg-author')?.addEventListener('click', (e) => {
+  el.querySelector('.msg-avatar')?.addEventListener('click', (e) => {
     e.stopPropagation();
     openProfile(m.user_id);
   });
-  el.querySelector('.msg-swipe-icon')?.addEventListener('click', (e) => {
+  el.querySelector('.msg-author-row')?.addEventListener('click', (e) => {
     e.stopPropagation();
-    startReply(m);
-  });
-  el.querySelector('.msg-bubble')?.addEventListener('click', (e) => {
-    if (e.target.closest('.badge') || e.target.closest('.msg-author') || e.target.closest('.msg-reply-preview')) return;
     openProfile(m.user_id);
   });
   el.querySelector('.msg-reply-preview')?.addEventListener('click', (e) => {
@@ -178,7 +176,7 @@ function renderMessage(m) {
   });
 
   attachBadgeClick(el);
-  attachSwipe(el.querySelector('.msg-swipe'), m);
+  attachSwipe(el.querySelector('.msg-body'), m);
 
   messagesEl.appendChild(el);
   messageMap.set(m.id, m);
@@ -188,20 +186,25 @@ function formatTime(ts) {
   return new Date(ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
 }
 
-function attachSwipe(el, m) {
-  if (!el) return;
+/* Swipe reply */
+function attachSwipe(bodyEl, m) {
+  if (!bodyEl) return;
+  const bubble = bodyEl.querySelector('.msg-bubble');
+  if (!bubble) return;
+
   let startX = 0, startY = 0, curX = 0, active = false, decided = false, horizontal = false;
   const TH = 55;
+  const dir = m.user_id === me.id ? -1 : 1;
 
-  el.addEventListener('touchstart', (e) => {
+  bodyEl.addEventListener('touchstart', (e) => {
     if (e.touches.length !== 1 || m.is_deleted) return;
     startX = e.touches[0].clientX;
     startY = e.touches[0].clientY;
     curX = 0; active = true; decided = false; horizontal = false;
-    el.style.transition = 'none';
+    bubble.style.transition = 'none';
   }, { passive: true });
 
-  el.addEventListener('touchmove', (e) => {
+  bodyEl.addEventListener('touchmove', (e) => {
     if (!active || e.touches.length !== 1) return;
     const dx = e.touches[0].clientX - startX;
     const dy = e.touches[0].clientY - startY;
@@ -211,21 +214,17 @@ function attachSwipe(el, m) {
       decided = true;
     }
     if (!horizontal) return;
-    const own = m.user_id === me.id;
-    const dir = own ? 1 : -1;
     const delta = dx * dir;
     if (delta < 0) return;
     curX = Math.min(delta, 80);
-    el.style.transform = `translateX(${dir * curX}px)`;
-    el.parentElement.classList.toggle('swiping', curX > TH);
+    bubble.style.transform = `translateX(${dir * curX}px)`;
   }, { passive: true });
 
-  el.addEventListener('touchend', () => {
+  bodyEl.addEventListener('touchend', () => {
     if (!active) return;
     active = false;
-    el.style.transition = '';
-    el.style.transform = '';
-    el.parentElement.classList.remove('swiping');
+    bubble.style.transition = '';
+    bubble.style.transform = '';
     if (curX > TH) startReply(m);
   });
 }
@@ -259,13 +258,11 @@ function scrollToMsg(id) {
   setTimeout(() => { b.style.boxShadow = old; }, 900);
 }
 
+/* Poll messages */
 async function pollMessages() {
   try {
-    const url = lastTimestamp > 0
-      ? `/api/messages?after=${lastTimestamp}`
-      : '/api/messages?limit=50';
+    const url = lastTimestamp > 0 ? `/api/messages?after=${lastTimestamp}` : '/api/messages?limit=50';
     const data = await api(url);
-
     chatOpen = data.chat_open;
     updateChatLock();
 
@@ -298,6 +295,7 @@ function updateChatLock() {
   }
 }
 
+/* Send */
 composer?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const content = input.value.trim();
@@ -330,6 +328,7 @@ input?.addEventListener('input', () => {
   input.style.height = Math.min(input.scrollHeight, 120) + 'px';
 });
 
+/* Online */
 async function pollOnline() {
   try {
     const data = await api('/api/users?online=1');
@@ -352,113 +351,261 @@ async function pollOnline() {
   } catch (e) {}
 }
 
+/* ============ Views ============ */
+const views = {
+  chat: $('#chatView'),
+  profile: $('#profileView'),
+  edit: $('#editView'),
+};
+function showView(name) {
+  Object.entries(views).forEach(([k, v]) => v && v.classList.toggle('hidden', k !== name));
+  if (name === 'chat') scrollBottom();
+}
+
+/* ============ PROFILE PAGE ============ */
 async function openProfile(userId) {
   try {
     const data = await api('/api/users?id=' + encodeURIComponent(userId));
     const u = data.user;
-
+    const isMe = u.id === me.id;
     const joined = new Date(u.created_at).toLocaleDateString('ar-EG', { year: 'numeric', month: 'long' });
     const roleText = u.role === 'owner' ? 'المالك' : u.role === 'admin' ? 'أدمن' : 'عضو';
+    const roleClass = u.role === 'owner' ? 'owner' : u.role === 'admin' ? 'admin' : 'member';
 
-    const coverHTML = u.cover
-      ? `<div class="profile-cover" style="background-image:url('${escapeAttr(u.cover)}'); background-size:cover; background-position:center;"></div>`
-      : `<div class="profile-cover"></div>`;
+    const coverStyle = u.cover
+      ? `background-image:url('${escapeAttr(u.cover)}');background-size:cover;background-position:center;`
+      : '';
+
+    let actionsHTML = '';
+    if (isMe) {
+      actionsHTML = `
+        <button class="btn-primary" id="profileEditBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+          تعديل الملف
+        </button>
+      `;
+    }
 
     const html = `
-      <button class="modal-close" data-close-profile>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-      </button>
-      ${coverHTML}
-      <div class="profile-header">
-        ${avatarHTML(u.picture, u.display_name || u.username, 'avatar avatar-lg')}
-        <h3 class="profile-name">
-          <span>${escapeHTML(u.display_name || u.username)}</span>
-          ${badgesFor(u)}
-        </h3>
-        <div class="profile-username">@${escapeHTML(u.username)}</div>
-        <div class="profile-meta">${roleText} • انضم ${joined}</div>
+      <div class="edit-header" style="margin-bottom:1rem">
+        <button class="icon-btn" id="profileBack">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+        </button>
+        <h2>الملف الشخصي</h2>
       </div>
-      <div class="profile-bio">${u.bio ? escapeHTML(u.bio) : ''}</div>
+
+      <div class="profile-hero">
+        <div class="profile-cover" style="${coverStyle}"></div>
+        <div class="profile-body">
+          <div class="profile-head">
+            ${avatarHTML(u.picture, u.display_name || u.username, 'avatar avatar-xl')}
+            <div class="profile-head-info">
+              <div class="profile-display-name">
+                ${escapeHTML(u.display_name || u.username)}
+                ${badgesFor(u)}
+              </div>
+              <div class="profile-username">@${escapeHTML(u.username)}</div>
+              <div class="profile-role-line">
+                <span class="role-chip ${roleClass}">${roleText}</span>
+                ${u.verified ? '<span class="role-chip verified">موثق</span>' : ''}
+              </div>
+            </div>
+          </div>
+
+          <div class="profile-bio-block">
+            <span class="bio-label">نبذة</span>
+            ${u.bio ? escapeHTML(u.bio) : ''}
+          </div>
+
+          <div class="profile-stats">
+            <div class="pstat"><div class="pstat-value">0</div><div class="pstat-label">رسالة</div></div>
+            <div class="pstat"><div class="pstat-value">0</div><div class="pstat-label">متابع</div></div>
+            <div class="pstat"><div class="pstat-value">${Math.floor((Date.now() - u.created_at) / 86400000) || 0}</div><div class="pstat-label">يوم</div></div>
+          </div>
+
+          <div class="profile-actions">${actionsHTML}</div>
+        </div>
+      </div>
     `;
 
-    const inner = $('#profileModalInner');
-    inner.innerHTML = html;
-    attachBadgeClick(inner);
-    inner.querySelector('[data-close-profile]')?.addEventListener('click', closeProfile);
+    const box = $('#profileContent');
+    box.innerHTML = html;
+    attachBadgeClick(box);
+    showView('profile');
 
-    profileModal.classList.remove('hidden');
+    box.querySelector('#profileBack')?.addEventListener('click', () => showView('chat'));
+    box.querySelector('#profileEditBtn')?.addEventListener('click', () => openEdit());
   } catch (e) { toast(e.message, 'bad'); }
 }
 
-function closeProfile() { profileModal.classList.add('hidden'); }
-profileModal?.addEventListener('click', (e) => { if (e.target === profileModal) closeProfile(); });
+/* ============ EDIT PAGE ============ */
+const avatarPresets = [
+  'https://api.dicebear.com/7.x/avataaars/svg?seed=B7R',
+  'https://api.dicebear.com/7.x/avataaars/svg?seed=Ahmed',
+  'https://api.dicebear.com/7.x/avataaars/svg?seed=Sara',
+  'https://api.dicebear.com/7.x/avataaars/svg?seed=Layla',
+  'https://api.dicebear.com/7.x/avataaars/svg?seed=Yousef',
+  'https://api.dicebear.com/7.x/avataaars/svg?seed=Mohamed',
+];
 
-$('#editProfileBtn')?.addEventListener('click', async () => {
+async function openEdit() {
   try {
     const data = await api('/api/users/me');
     const u = data.user;
 
     const now = Date.now();
     const DAY = 24 * 60 * 60 * 1000;
-    const userCd = Math.max(0, 7 * DAY - (now - u.username_changed_at));
-    const nameCd = Math.max(0, 3 * DAY - (now - u.name_changed_at));
-    const userCdDays = Math.ceil(userCd / DAY);
-    const nameCdDays = Math.ceil(nameCd / DAY);
+    const userCdDays = Math.ceil(Math.max(0, 7 * DAY - (now - (u.username_changed_at || 0))) / DAY);
+    const nameCdDays = Math.ceil(Math.max(0, 3 * DAY - (now - (u.name_changed_at || 0))) / DAY);
 
-    const inner = $('#editModalInner');
-    inner.innerHTML = `
-      <h3 class="modal-title">تعديل الملف الشخصي</h3>
+    const html = `
+      <div class="edit-header">
+        <button class="icon-btn" id="backFromEdit">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+        </button>
+        <h2>تعديل الملف الشخصي</h2>
+      </div>
 
-      <label class="field-label">اليوزر (@) ${userCdDays > 0 ? `<span class="field-note">مقفول ${userCdDays} يوم</span>` : ''}</label>
-      <input class="field" id="editUsername" type="text" value="${escapeAttr(u.username)}" ${userCdDays > 0 ? 'disabled' : ''} maxlength="20" placeholder="username" />
-      <div class="field-hint">إنجليزي وأرقام و _ فقط، 3-20 حرف</div>
+      <div class="edit-form">
+        <div class="edit-preview">
+          <div class="avatar avatar-lg" id="editPreviewAvatar"></div>
+          <div class="edit-preview-info">
+            <div class="edit-preview-name">
+              <span id="editPreviewName">${escapeHTML(u.display_name || u.username)}</span>
+              <span>${badgesFor(u)}</span>
+            </div>
+            <div class="edit-preview-hint">معاينة مباشرة</div>
+          </div>
+        </div>
 
-      <label class="field-label">الاسم الظاهر ${nameCdDays > 0 ? `<span class="field-note">مقفول ${nameCdDays} يوم</span>` : ''}</label>
-      <input class="field" id="editName" type="text" value="${escapeAttr(u.display_name || u.username)}" ${nameCdDays > 0 ? 'disabled' : ''} maxlength="30" />
+        <div>
+          <label class="field-label">
+            اليوزر @
+            ${userCdDays > 0 ? `<span class="field-note">مقفول ${userCdDays} يوم</span>` : ''}
+          </label>
+          <input type="text" class="field" id="editUsername" maxlength="20" value="${escapeAttr(u.username)}" ${userCdDays > 0 ? 'disabled' : ''} placeholder="username" />
+          <div class="field-hint"><span>إنجليزي وأرقام و _ فقط (3-20)</span><span id="userCount"></span></div>
+        </div>
 
-      <label class="field-label">رابط الصورة الشخصية</label>
-      <input class="field" id="editPicture" type="url" value="${escapeAttr(u.picture || '')}" placeholder="https://..." />
+        <div>
+          <label class="field-label">
+            الاسم الظاهر
+            ${nameCdDays > 0 ? `<span class="field-note">مقفول ${nameCdDays} يوم</span>` : ''}
+          </label>
+          <input type="text" class="field" id="editName" maxlength="30" value="${escapeAttr(u.display_name || u.username)}" ${nameCdDays > 0 ? 'disabled' : ''} />
+          <div class="field-hint"><span></span><span id="nameCount">0/30</span></div>
+        </div>
 
-      <label class="field-label">رابط صورة الغلاف</label>
-      <input class="field" id="editCover" type="url" value="${escapeAttr(u.cover || '')}" placeholder="https://..." />
+        <div>
+          <label class="field-label">رابط الصورة الشخصية</label>
+          <input type="url" class="field" id="editPicture" value="${escapeAttr(u.picture || '')}" placeholder="https://..." />
+          <div class="field-hint">اتركه فاضي لو مش عايز صورة</div>
+          <div class="avatar-choices" id="avatarPresets"></div>
+        </div>
 
-      <label class="field-label">النبذة</label>
-      <textarea class="field" id="editBio" maxlength="300" rows="3">${escapeHTML(u.bio || '')}</textarea>
+        <div>
+          <label class="field-label">رابط صورة الغلاف</label>
+          <input type="url" class="field" id="editCover" value="${escapeAttr(u.cover || '')}" placeholder="https://..." />
+          <div class="field-hint">صورة الخلفية في البروفايل</div>
+        </div>
 
-      <div class="modal-actions">
-        <button class="btn-ghost" id="cancelEdit">إلغاء</button>
-        <button class="btn-primary" id="saveEdit">حفظ</button>
+        <div>
+          <label class="field-label">النبذة</label>
+          <textarea class="field" id="editBio" maxlength="300" rows="3" placeholder="اكتب نبذة قصيرة عنك...">${escapeHTML(u.bio || '')}</textarea>
+          <div class="field-hint"><span>تظهر في ملفك الشخصي</span><span id="bioCount">0/300</span></div>
+        </div>
+
+        <div class="edit-footer">
+          <button class="btn-ghost" id="cancelEdit">إلغاء</button>
+          <button class="btn-primary" id="saveEdit">حفظ التعديلات</button>
+        </div>
       </div>
     `;
 
-    inner.querySelector('#cancelEdit').addEventListener('click', () => editModal.classList.add('hidden'));
-    inner.querySelector('#saveEdit').addEventListener('click', async () => {
+    const box = $('#editContent');
+    box.innerHTML = html;
+    showView('edit');
+
+    const pvAv = box.querySelector('#editPreviewAvatar');
+    const pvName = box.querySelector('#editPreviewName');
+
+    function updatePreview() {
+      const name = box.querySelector('#editName').value.trim() || 'مستخدم';
+      const pic = box.querySelector('#editPicture').value.trim();
+      if (pic) {
+        pvAv.style.backgroundImage = `url('${pic}')`;
+        pvAv.textContent = '';
+      } else {
+        pvAv.style.backgroundImage = '';
+        pvAv.textContent = name.charAt(0).toUpperCase();
+      }
+      pvName.textContent = name;
+    }
+
+    function updateCounts() {
+      const n = box.querySelector('#editName').value.length;
+      const b = box.querySelector('#editBio').value.length;
+      box.querySelector('#nameCount').textContent = `${n}/30`;
+      box.querySelector('#bioCount').textContent = `${b}/300`;
+    }
+
+    function renderPresets() {
+      const container = box.querySelector('#avatarPresets');
+      container.innerHTML = '';
+      avatarPresets.forEach(url => {
+        const d = document.createElement('div');
+        d.className = 'avatar-choice';
+        d.style.backgroundImage = `url('${url}')`;
+        if (box.querySelector('#editPicture').value === url) d.classList.add('active');
+        d.addEventListener('click', () => {
+          box.querySelector('#editPicture').value = url;
+          renderPresets();
+          updatePreview();
+        });
+        container.appendChild(d);
+      });
+    }
+
+    box.querySelector('#editName').addEventListener('input', () => { updatePreview(); updateCounts(); });
+    box.querySelector('#editPicture').addEventListener('input', () => { updatePreview(); renderPresets(); });
+    box.querySelector('#editBio').addEventListener('input', updateCounts);
+    box.querySelector('#editUsername').addEventListener('input', (e) => {
+      e.target.value = e.target.value.replace(/[^a-z0-9_]/gi, '').toLowerCase();
+    });
+
+    box.querySelector('#backFromEdit').addEventListener('click', () => showView('chat'));
+    box.querySelector('#cancelEdit').addEventListener('click', () => showView('chat'));
+
+    box.querySelector('#saveEdit').addEventListener('click', async () => {
       const body = {
-        username: inner.querySelector('#editUsername').value.trim(),
-        display_name: inner.querySelector('#editName').value.trim(),
-        picture: inner.querySelector('#editPicture').value.trim(),
-        cover: inner.querySelector('#editCover').value.trim(),
-        bio: inner.querySelector('#editBio').value.trim(),
+        username: box.querySelector('#editUsername').value.trim(),
+        display_name: box.querySelector('#editName').value.trim(),
+        picture: box.querySelector('#editPicture').value.trim(),
+        cover: box.querySelector('#editCover').value.trim(),
+        bio: box.querySelector('#editBio').value.trim(),
       };
       try {
         await api('/api/users/me', { method: 'POST', body: JSON.stringify(body) });
         toast('تم الحفظ', 'ok');
-        editModal.classList.add('hidden');
-        me = await api('/api/users/me').then(d => d.user);
+        const fresh = await api('/api/users/me');
+        me = fresh.user;
         localStorage.setItem('majlis_user', JSON.stringify(me));
         renderSidebarUser();
         await pollOnline();
+        await pollMessages();
+        showView('chat');
       } catch (e) {
         toast(e.message, 'bad');
       }
     });
 
-    editModal.classList.remove('hidden');
+    updatePreview();
+    updateCounts();
+    renderPresets();
   } catch (e) { toast(e.message, 'bad'); }
-});
+}
 
-editModal?.addEventListener('click', (e) => { if (e.target === editModal) editModal.classList.add('hidden'); });
-
+/* ============ Sidebar ============ */
 function renderSidebarUser() {
   const box = $('#sidebarUser');
   if (!box || !me) return;
@@ -477,16 +624,23 @@ function renderSidebarUser() {
 }
 
 menuBtn?.addEventListener('click', () => { sidebar.classList.add('open'); sidebarBackdrop.classList.add('show'); });
-sidebarClose?.addEventListener('click', closeSidebar);
-sidebarBackdrop?.addEventListener('click', closeSidebar);
-function closeSidebar() { sidebar.classList.remove('open'); sidebarBackdrop.classList.remove('show'); }
+sidebarBackdrop?.addEventListener('click', () => { sidebar.classList.remove('open'); sidebarBackdrop.classList.remove('show'); });
 
-$('#logoutBtn')?.addEventListener('click', () => { 
+$('#goProfileBtn')?.addEventListener('click', () => { openProfile(me.id); sidebar.classList.remove('open'); sidebarBackdrop.classList.remove('show'); });
+$('#mobileProfileBtn')?.addEventListener('click', () => openProfile(me.id));
+
+if (me && me.isAdmin) {
+  adminPanelBtn?.classList.remove('hidden');
+  adminPanelBtn?.addEventListener('click', () => { window.location.href = '/admin.html'; });
+}
+
+$('#logoutBtn')?.addEventListener('click', () => {
   localStorage.removeItem('majlis_token');
   localStorage.removeItem('majlis_user');
-  window.location.href = '/'; 
+  window.location.href = '/';
 });
 
+/* ============ Init ============ */
 async function init() {
   if (!me || !me.id) {
     try {
@@ -494,7 +648,6 @@ async function init() {
       me = data.user;
       localStorage.setItem('majlis_user', JSON.stringify(me));
     } catch (e) {
-      console.error('init me error:', e.message);
       localStorage.removeItem('majlis_token');
       localStorage.removeItem('majlis_user');
       window.location.href = '/';
