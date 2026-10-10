@@ -1,119 +1,298 @@
-import { db } from '../../lib/db.js';
-import { requireAuth } from '../../lib/auth.js';
+const $ = (s, el = document) => el.querySelector(s);
 
-const DAY = 24 * 60 * 60 * 1000;
-const USERNAME_COOLDOWN = 7 * DAY;
-const NAME_COOLDOWN = 3 * DAY;
+const token = localStorage.getItem('majlis_token');
+let me = null;
+try {
+  const stored = localStorage.getItem('majlis_user');
+  if (stored) {
+    const parsed = JSON.parse(stored);
+    if (parsed && parsed.id) me = parsed;
+  }
+} catch { me = null; }
 
-export default async function handler(req, res) {
-  const user = requireAuth(req, res);
-  if (!user) return;
+const guardScreen = $('#guardScreen');
+const contentScreen = $('#adminContent');
+const forbiddenScreen = $('#forbiddenScreen');
 
-  if (req.method === 'GET') {
-    const r = await db.execute({
-      sql: 'SELECT id, username, display_name, picture, cover, bio, role, verified, banned, username_changed_at, name_changed_at FROM users WHERE id = ?',
-      args: [user.sub],
-    });
-    if (!r.rows.length) return res.status(404).json({ ok: false, error: 'مش موجود' });
-    const u = r.rows[0];
-    return res.status(200).json({
-      ok: true,
-      user: {
-        id: u.id,
-        username: u.username,
-        display_name: u.display_name || u.username,
-        picture: u.picture,
-        cover: u.cover || '',
-        bio: u.bio,
-        role: u.role,
-        verified: !!u.verified,
-        banned: !!u.banned,
-        isAdmin: u.role === 'admin' || u.role === 'owner',
-        username_changed_at: Number(u.username_changed_at || 0),
-        name_changed_at: Number(u.name_changed_at || 0),
-      },
-    });
+/* Guard: no flash */
+if (!token || !me || !me.isAdmin) {
+  guardScreen?.classList.add('hidden');
+  forbiddenScreen?.classList.remove('hidden');
+} else {
+  guardScreen?.classList.add('hidden');
+  contentScreen?.classList.remove('hidden');
+  startAdmin();
+}
+
+const toastEl = $('#toast');
+let toastTimer;
+function toast(msg, type = '') {
+  if (!toastEl) return;
+  clearTimeout(toastTimer);
+  toastEl.textContent = msg;
+  toastEl.className = 'toast show ' + type;
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2500);
+}
+
+function escapeHTML(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function escapeAttr(s) { return String(s ?? '').replace(/['"\\]/g, ''); }
+
+function avatarHTML(picture, name) {
+  if (picture) return `<div class="avatar" style="background-image:url('${escapeAttr(picture)}')"></div>`;
+  const initial = (name || '?').trim().charAt(0).toUpperCase();
+  return `<div class="avatar">${escapeHTML(initial)}</div>`;
+}
+
+function badgesFor(u) {
+  let h = '';
+  if (u.role === 'owner') h += '<span class="badge owner" data-tip="Owner"><svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5z"/></svg></span>';
+  else if (u.role === 'admin') h += '<span class="badge admin" data-tip="Admin"><svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg></span>';
+  return h;
+}
+
+const api = (path, opts = {}) =>
+  fetch(path, {
+    ...opts,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + token,
+      ...(opts.headers || {}),
+    },
+  }).then(async (r) => {
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 401 || r.status === 403) {
+      guardScreen?.classList.add('hidden');
+      contentScreen?.classList.add('hidden');
+      forbiddenScreen?.classList.remove('hidden');
+      throw new Error('Forbidden');
+    }
+    if (!r.ok || !data.ok) throw new Error(data.error || 'Error');
+    return data;
+  });
+
+const usersList = $('#usersList');
+const adminMessages = $('#adminMessages');
+const searchUsers = $('#searchUsers');
+const filterUsers = $('#filterUsers');
+const toggleChatBtn = $('#toggleChatBtn');
+
+let chatOpen = true;
+let allUsers = [];
+
+/* Theme */
+const savedTheme = localStorage.getItem('majlis_theme') || 'dark';
+document.documentElement.setAttribute('data-theme', savedTheme);
+document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const c = document.documentElement.getAttribute('data-theme');
+    const n = c === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', n);
+    localStorage.setItem('majlis_theme', n);
+  });
+});
+
+async function loadAll() {
+  try {
+    const [usersData, msgsData] = await Promise.all([
+      api('/api/admin/users'),
+      api('/api/admin/messages'),
+    ]);
+
+    allUsers = usersData.users || [];
+    chatOpen = usersData.stats?.chatOpen ?? true;
+    toggleChatBtn.textContent = chatOpen ? 'Close Chat' : 'Open Chat';
+    toggleChatBtn.className = chatOpen ? 'btn-primary' : 'btn-ghost';
+
+    const st = usersData.stats || {};
+    $('#statUsers').textContent = st.users ?? 0;
+    $('#statMessages').textContent = st.messages ?? 0;
+    $('#statAdmins').textContent = st.admins ?? 0;
+    $('#statBanned').textContent = st.banned ?? 0;
+    $('#statVerified').textContent = st.verified ?? 0;
+    $('#statDeleted').textContent = st.deletedMessages ?? 0;
+
+    renderUsers();
+    renderMessages(msgsData.messages || []);
+  } catch (e) {
+    if (e.message !== 'Forbidden') toast(e.message, 'bad');
+  }
+}
+
+function renderUsers() {
+  const q = searchUsers.value.trim().toLowerCase();
+  const filter = filterUsers.value;
+
+  let list = allUsers.slice();
+  if (q) list = list.filter(u => (u.username || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q));
+  if (filter === 'banned') list = list.filter(u => u.banned);
+  else if (filter === 'verified') list = list.filter(u => u.verified);
+  else if (filter === 'admins') list = list.filter(u => u.role === 'admin' || u.role === 'owner');
+
+  usersList.innerHTML = '';
+  if (!list.length) {
+    usersList.innerHTML = '<div class="empty-state">No users found</div>';
+    return;
   }
 
-  if (req.method === 'POST') {
-    const { username, display_name, picture, cover, bio } = req.body || {};
-    const now = Date.now();
+  list.forEach(u => {
+    const card = document.createElement('div');
+    card.className = 'user-card' + (u.banned ? ' banned' : '');
 
-    const me = await db.execute({
-      sql: 'SELECT username, display_name, username_changed_at, name_changed_at FROM users WHERE id = ?',
-      args: [user.sub],
-    });
-    if (!me.rows.length) return res.status(404).json({ ok: false, error: 'مش موجود' });
-    const current = me.rows[0];
+    const tags = [];
+    if (u.role === 'owner') tags.push('<span class="tag owner">Owner</span>');
+    else if (u.role === 'admin') tags.push('<span class="tag admin">Admin</span>');
+    if (u.verified) tags.push('<span class="tag verified">Verified</span>');
+    if (u.banned) tags.push('<span class="tag banned">Banned</span>');
+    if (u.muted) tags.push('<span class="tag muted">Muted</span>');
 
-    const sets = [];
-    const args = [];
+    const isSelf = u.id === me.id;
+    const isOwner = u.role === 'owner';
+    const canEdit = !isSelf && !isOwner;
 
-    if (typeof username === 'string' && username.trim() && username.trim().toLowerCase() !== current.username) {
-      const clean = username.trim().toLowerCase().replace(/\s+/g, '');
-      if (!/^[a-z0-9_]{3,20}$/.test(clean)) {
-        return res.status(400).json({ ok: false, error: 'اليوزر لازم 3-20 حرف إنجليزي أو رقم أو _' });
+    let actionsHTML = '';
+    if (canEdit) {
+      actionsHTML += `<button class="user-action danger" data-a="ban" data-id="${escapeAttr(u.id)}">${u.banned ? 'Unban' : 'Ban'}</button>`;
+      actionsHTML += `<button class="user-action warn" data-a="mute" data-id="${escapeAttr(u.id)}">${u.muted ? 'Unmute' : 'Mute'}</button>`;
+      if (me.role === 'owner') {
+        actionsHTML += `<button class="user-action success" data-a="verify" data-id="${escapeAttr(u.id)}">${u.verified ? 'Unverify' : 'Verify'}</button>`;
+        actionsHTML += `<button class="user-action" data-a="role" data-id="${escapeAttr(u.id)}">${u.role === 'admin' ? 'Demote' : 'Promote'}</button>`;
       }
-
-      const sinceChange = now - Number(current.username_changed_at || 0);
-      if (sinceChange < USERNAME_COOLDOWN) {
-        const days = Math.ceil((USERNAME_COOLDOWN - sinceChange) / DAY);
-        return res.status(400).json({ ok: false, error: `مش هتقدر تغيّر اليوزر غير بعد ${days} يوم` });
-      }
-
-      const taken = await db.execute({
-        sql: 'SELECT id FROM users WHERE username = ? AND id != ?',
-        args: [clean, user.sub],
-      });
-      if (taken.rows.length) {
-        return res.status(400).json({ ok: false, error: 'اليوزر ده محجوز بالفعل' });
-      }
-
-      sets.push('username = ?', 'username_changed_at = ?');
-      args.push(clean, now);
     }
 
-    if (typeof display_name === 'string' && display_name.trim()) {
-      const cleanName = display_name.trim().slice(0, 30);
-      const oldName = current.display_name || '';
-      if (cleanName !== oldName) {
-        const sinceChange = now - Number(current.name_changed_at || 0);
-        if (sinceChange < NAME_COOLDOWN) {
-          const days = Math.ceil((NAME_COOLDOWN - sinceChange) / DAY);
-          return res.status(400).json({ ok: false, error: `مش هتقدر تغيّر الاسم غير بعد ${days} يوم` });
+    card.innerHTML = `
+      ${avatarHTML(u.picture, u.username)}
+      <div class="user-info-block">
+        <div class="user-name-row">
+          <span>${escapeHTML(u.username)}</span>
+          ${badgesFor(u)}
+        </div>
+        <div class="user-email">${escapeHTML(u.email || '')}</div>
+        <div class="user-tags">${tags.join('')}</div>
+      </div>
+      <div class="user-actions">${actionsHTML}</div>
+    `;
+
+    card.querySelectorAll('.user-action').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const action = btn.dataset.a;
+        const id = btn.dataset.id;
+        let value;
+        if (action === 'ban') value = !u.banned;
+        else if (action === 'mute') value = !u.muted;
+        else if (action === 'verify') value = !u.verified;
+        else if (action === 'role') value = u.role === 'admin' ? 'user' : 'admin';
+
+        try {
+          btn.disabled = true;
+          await api('/api/admin/action', {
+            method: 'POST',
+            body: JSON.stringify({ action, userId: id, value }),
+          });
+          toast('Done', 'ok');
+          await loadAll();
+        } catch (e) {
+          toast(e.message, 'bad');
+          btn.disabled = false;
         }
-        sets.push('display_name = ?', 'name_changed_at = ?');
-        args.push(cleanName, now);
-      }
-    }
-
-    if (typeof picture === 'string') {
-      sets.push('picture = ?');
-      args.push(picture.slice(0, 500));
-    }
-
-    if (typeof cover === 'string') {
-      sets.push('cover = ?');
-      args.push(cover.slice(0, 500));
-    }
-
-    if (typeof bio === 'string') {
-      sets.push('bio = ?');
-      args.push(bio.slice(0, 300));
-    }
-
-    if (!sets.length) {
-      return res.status(400).json({ ok: false, error: 'مفيش حاجة للتعديل' });
-    }
-
-    args.push(user.sub);
-    await db.execute({
-      sql: `UPDATE users SET ${sets.join(', ')} WHERE id = ?`,
-      args,
+      });
     });
 
-    return res.status(200).json({ ok: true });
+    usersList.appendChild(card);
+  });
+}
+
+function renderMessages(messages) {
+  adminMessages.innerHTML = '';
+  if (!messages.length) {
+    adminMessages.innerHTML = '<div class="empty-state">No messages</div>';
+    return;
   }
 
-  return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  messages.forEach(m => {
+    const el = document.createElement('div');
+    el.className = 'admin-msg' + (m.is_deleted ? ' deleted' : '');
+
+    const text = m.is_deleted ? 'Message deleted' : escapeHTML((m.content || '').slice(0, 500));
+    const time = new Date(m.created_at).toLocaleString('en-GB');
+
+    el.innerHTML = `
+      ${avatarHTML(m.picture, m.username)}
+      <div class="admin-msg-body">
+        <div class="admin-msg-name">${escapeHTML(m.username)}</div>
+        <div class="admin-msg-text">${text}</div>
+        <div class="admin-msg-time">${time}</div>
+      </div>
+      ${!m.is_deleted ? `<button class="user-action danger" data-del="${escapeAttr(m.id)}">Delete</button>` : ''}
+    `;
+
+    el.querySelector('[data-del]')?.addEventListener('click', async (e) => {
+      const id = e.target.dataset.del;
+      try {
+        e.target.disabled = true;
+        await api('/api/messages/' + encodeURIComponent(id), { method: 'DELETE' });
+        toast('Deleted', 'ok');
+        await loadAll();
+      } catch (err) {
+        toast(err.message, 'bad');
+        e.target.disabled = false;
+      }
+    });
+
+    adminMessages.appendChild(el);
+  });
+}
+
+toggleChatBtn?.addEventListener('click', async () => {
+  try {
+    const data = await api('/api/admin/messages', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'toggle_chat' }),
+    });
+    chatOpen = data.chatOpen;
+    toggleChatBtn.textContent = chatOpen ? 'Close Chat' : 'Open Chat';
+    toggleChatBtn.className = chatOpen ? 'btn-primary' : 'btn-ghost';
+    toast(chatOpen ? 'Chat opened' : 'Chat closed', 'ok');
+  } catch (e) {
+    toast(e.message, 'bad');
   }
+});
+
+$('#clearDeletedBtn')?.addEventListener('click', async () => {
+  if (!confirm('Clear all deleted messages permanently?')) return;
+  try {
+    await api('/api/admin/messages', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'clear_deleted' }),
+    });
+    toast('Cleared', 'ok');
+    await loadAll();
+  } catch (e) {
+    toast(e.message, 'bad');
+  }
+});
+
+$('#refreshBtn')?.addEventListener('click', () => loadAll());
+
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    const name = tab.dataset.tab;
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
+    document.querySelector('.tabs').dataset.active = name;
+    $('#usersPanel').classList.toggle('hidden', name !== 'users');
+    $('#messagesPanel').classList.toggle('hidden', name !== 'messages');
+  });
+});
+
+let searchTimer;
+searchUsers?.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(renderUsers, 200);
+});
+filterUsers?.addEventListener('change', renderUsers);
+
+function startAdmin() {
+  loadAll();
+  setInterval(loadAll, 15000);
+    }
