@@ -7,13 +7,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@200;300;400;500;600;700&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/s/main">
 </head>
 <body class="auth-page">
 
   <div class="grid-bg"></div>
 
-  <button class="theme-toggle" id="themeToggle" aria-label="تبديل الثيم">
+  <button class="theme-toggle" id="themeToggle" aria-label="Theme">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
       <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
     </svg>
@@ -33,23 +33,23 @@
 
     <div class="panel auth-panel">
 
-      <h2 class="panel-title">أهلاً بيك</h2>
-      <p class="panel-sub">ادخل كمّل الكلام</p>
+      <h2 class="panel-title">Welcome</h2>
+      <p class="panel-sub">Sign in to continue</p>
 
       <form class="auth-form" id="loginForm">
-        <label class="field-label">اسم المستخدم</label>
-        <input class="field" type="text" name="username" placeholder="اكتب اسمك" autocomplete="username" required>
+        <label class="field-label">Email</label>
+        <input class="field" type="email" name="email" placeholder="you@example.com" autocomplete="email" required>
 
-        <label class="field-label">كلمة السر</label>
+        <label class="field-label">Password</label>
         <input class="field" type="password" name="password" placeholder="••••••••" autocomplete="current-password" required>
 
         <button type="submit" class="btn-primary btn-lg w-full">
-          <span>دخول</span>
+          <span>Sign In</span>
         </button>
       </form>
 
       <div class="divider">
-        <span>أو</span>
+        <span>or</span>
       </div>
 
       <button class="btn-google" id="googleBtn" type="button">
@@ -61,20 +61,19 @@
             <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.1-4.1 5.6l6.2 5.2C40.7 35.5 44 30.2 44 24c0-1.2-.1-2.3-.4-3.5z"/>
           </svg>
         </span>
-        <span>الدخول بحساب Google</span>
+        <span>Continue with Google</span>
       </button>
 
       <p class="auth-note" id="authNote"></p>
 
     </div>
 
-    <p class="footer-note">مجلس © 2026 — كل الحقوق محفوظة</p>
+    <p class="footer-note">مجلس © 2026</p>
 
   </main>
 
   <div class="toast" id="toast"></div>
 
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="/app.js"></script>
+  <script src="/j/app"></script>
 </body>
-  </html>
+              </html>
