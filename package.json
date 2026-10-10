@@ -3,9 +3,6 @@
   "version": "1.0.0",
   "type": "module",
   "private": true,
-  "scripts": {
-    "build": "cp -r public/* ."
-  },
   "dependencies": {
     "@libsql/client": "^0.14.0",
     "google-auth-library": "^9.15.0",
