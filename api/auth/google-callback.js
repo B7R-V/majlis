@@ -31,18 +31,34 @@ function parseCookies(header = '') {
 export default async function handler(req, res) {
   const baseUrl = process.env.SITE_URL || `https://${req.headers.host}`;
 
+  console.log('=== CALLBACK START ===');
+  console.log('baseUrl:', baseUrl);
+  console.log('GOOGLE_CLIENT_ID set:', !!process.env.GOOGLE_CLIENT_ID);
+  console.log('GOOGLE_CLIENT_SECRET set:', !!process.env.GOOGLE_CLIENT_SECRET);
+  console.log('GOOGLE_CLIENT_SECRET length:', (process.env.GOOGLE_CLIENT_SECRET || '').length);
+  console.log('JWT_SECRET set:', !!process.env.JWT_SECRET);
+  console.log('SITE_URL:', process.env.SITE_URL);
+
   try {
     const { code, state, error } = req.query;
 
-    if (error) return res.redirect(302, '/?error=auth_failed');
-    if (!code) return res.redirect(302, '/?error=no_code');
+    if (error) {
+      console.log('OAuth error from Google:', error);
+      return res.redirect(302, '/?error=auth_failed');
+    }
+    if (!code) {
+      console.log('No code in query');
+      return res.redirect(302, '/?error=no_code');
+    }
 
     const cookies = parseCookies(req.headers.cookie);
     if (!cookies.oauth_state || cookies.oauth_state !== state) {
+      console.log('State mismatch');
       return res.redirect(302, '/?error=invalid_state');
     }
 
     const redirectUri = `${baseUrl}/api/auth/google-callback`;
+    console.log('redirectUri:', redirectUri);
 
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
@@ -56,19 +72,30 @@ export default async function handler(req, res) {
       }),
     });
 
+    const tokenText = await tokenRes.text();
+    console.log('Token exchange status:', tokenRes.status);
+    console.log('Token exchange body:', tokenText);
+
     if (!tokenRes.ok) {
-      console.error('Token exchange failed');
-      return res.redirect(302, '/?error=auth_failed');
+      return res.redirect(302, '/?error=token_exchange');
     }
 
-    const tokens = await tokenRes.json();
+    const tokens = JSON.parse(tokenText);
     const idToken = tokens.id_token;
 
-    const ticket = await googleClient.verifyIdToken({
-      idToken,
-      audience: process.env.GOOGLE_CLIENT_ID,
-    });
-    const payload = ticket.getPayload();
+    let payload;
+    try {
+      const ticket = await googleClient.verifyIdToken({
+        idToken,
+        audience: process.env.GOOGLE_CLIENT_ID,
+      });
+      payload = ticket.getPayload();
+      console.log('Verified email:', payload.email);
+    } catch (verifyErr) {
+      console.log('verifyIdToken failed:', verifyErr.message);
+      return res.redirect(302, '/?error=verify_failed');
+    }
+
     const { sub, email, name, picture } = payload;
 
     const admins = loadAdmins();
@@ -82,10 +109,7 @@ export default async function handler(req, res) {
 
     if (existing.rows.length) {
       user = existing.rows[0];
-
-      if (user.banned) {
-        return res.redirect(302, '/?error=banned');
-      }
+      if (user.banned) return res.redirect(302, '/?error=banned');
 
       const newRole = adminMatch ? adminMatch.role : user.role;
       const newVerified = adminMatch ? 1 : user.verified;
@@ -158,10 +182,14 @@ window.location.href = '/chat.html';
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Set-Cookie', 'oauth_state=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0');
+    console.log('=== SUCCESS ===');
     return res.status(200).send(html);
 
   } catch (err) {
-    console.error('Google callback error:', err);
-    return res.redirect(302, '/?error=auth_failed');
+    console.log('=== CATCH ===');
+    console.log('name:', err.name);
+    console.log('message:', err.message);
+    console.log('stack:', err.stack);
+    return res.redirect(302, '/?error=internal');
   }
-    }
+  }
