@@ -5,7 +5,11 @@ import { db } from '../../lib/db.js';
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 function loadAdmins() {
-  try { return JSON.parse(process.env.ADMIN_ACCOUNTS || '{}'); } catch { return {}; }
+  try {
+    return JSON.parse(process.env.ADMIN_ACCOUNTS || '{}');
+  } catch {
+    return {};
+  }
 }
 
 function findAdminByEmail(admins, email) {
@@ -46,6 +50,7 @@ export default async function handler(req, res) {
       console.log('OAuth error from Google:', error);
       return res.redirect(302, '/?error=auth_failed');
     }
+
     if (!code) {
       console.log('No code in query');
       return res.redirect(302, '/?error=no_code');
@@ -109,7 +114,9 @@ export default async function handler(req, res) {
 
     if (existing.rows.length) {
       user = existing.rows[0];
-      if (user.banned) return res.redirect(302, '/?error=banned');
+      if (user.banned) {
+        return res.redirect(302, '/?error=banned');
+      }
 
       const newRole = adminMatch ? adminMatch.role : user.role;
       const newVerified = adminMatch ? 1 : user.verified;
@@ -141,10 +148,17 @@ export default async function handler(req, res) {
       });
 
       user = {
-        id, google_id: sub, email, username,
-        picture: picture || '', bio: '',
-        role, verified, banned: 0,
-        created_at: now, last_seen: now,
+        id,
+        google_id: sub,
+        email,
+        username,
+        picture: picture || '',
+        bio: '',
+        role,
+        verified,
+        banned: 0,
+        created_at: now,
+        last_seen: now,
       };
     }
 
@@ -192,4 +206,4 @@ window.location.href = '/chat.html';
     console.log('stack:', err.stack);
     return res.redirect(302, '/?error=internal');
   }
-  }
+                }
