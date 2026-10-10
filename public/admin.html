@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>مجلس</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@200;300;400;500;600;700&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/s/main">
+  <link rel="stylesheet" href="/s/chat">
+</head>
+<body class="chat-page">
+
+  <div class="view chat-app" id="chatView">
+    <aside class="chat-sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="brand-mini">
+          <div class="brand-mark-mini"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+          <span>مجلس</span>
+        </div>
+        <button class="icon-btn" data-theme-toggle title="Theme">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+
+      <div class="sidebar-user" id="sidebarUser"></div>
+
+      <div class="sidebar-actions">
+        <button class="sidebar-action" id="goProfileBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <span>My Profile</span>
+        </button>
+        <button class="sidebar-action admin hidden" id="adminPanelBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>
+          <span>Admin Panel</span>
+        </button>
+        <button class="sidebar-action danger" id="logoutBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+          <span>Logout</span>
+        </button>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-title">
+          <span>Online Now</span>
+          <span class="online-count" id="onlineCount">0</span>
+        </div>
+        <div class="online-list" id="onlineList"></div>
+      </div>
+    </aside>
+
+    <main class="chat-main">
+      <header class="chat-topbar">
+        <button class="icon-btn" id="menuBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+        </button>
+        <div class="topbar-title">
+          <h2>General Room</h2>
+          <span class="live-dot"></span>
+          <span class="live-text">Live</span>
+        </div>
+        <button class="icon-btn" id="mobileProfileBtn" title="My Profile">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        </button>
+      </header>
+
+      <div class="messages" id="messages"></div>
+
+      <div class="reply-bar hidden" id="replyBar">
+        <div class="reply-content">
+          <div class="reply-label">Reply to <span id="replyName"></span></div>
+          <div class="reply-text" id="replyText"></div>
+        </div>
+        <button class="icon-btn" id="cancelReply">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <form class="composer" id="composer">
+        <textarea id="messageInput" placeholder="Write a message..." rows="1" maxlength="2000"></textarea>
+        <button type="submit" class="send-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+        </button>
+      </form>
+    </main>
+  </div>
+
+  <div class="view hidden" id="profileView">
+    <div class="profile-wrap" id="profileContent"></div>
+  </div>
+
+  <div class="view hidden" id="editView">
+    <div class="edit-wrap" id="editContent"></div>
+  </div>
+
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+  <div class="toast" id="toast"></div>
+
+  <script src="/j/chat"></script>
+</body>
+    </html>
