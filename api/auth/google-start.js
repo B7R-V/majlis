@@ -21,4 +21,4 @@ export default function handler(req, res) {
 
   res.setHeader('Set-Cookie', `oauth_state=${state}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600`);
   res.redirect(302, authUrl);
-                                                }
+}
