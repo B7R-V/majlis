@@ -797,9 +797,25 @@ async function handleAdminAction(req, res) {
 /* ============ ROUTER ============ */
 
 export default async function handler(req, res) {
-  const pathArr = req.query.path || [];
-  const route = Array.isArray(pathArr) ? pathArr.join('/') : pathArr;
+  // Build route from URL
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const pathname = url.pathname;
+  let route = pathname.replace(/^\/api\/?/, '').replace(/\/$/, '');
 
+  // If Vercel filled req.query.path, prefer it
+  if (req.query && req.query.path) {
+    const pathArr = req.query.path;
+    const fromPath = Array.isArray(pathArr) ? pathArr.join('/') : String(pathArr);
+    if (fromPath) route = fromPath;
+  }
+
+  // Ensure query params are available in req.query
+  if (!req.query) req.query = {};
+  for (const [key, val] of url.searchParams.entries()) {
+    if (!(key in req.query)) req.query[key] = val;
+  }
+
+  // Route matching
   if (route === 'auth/login') return handleLogin(req, res);
   if (route === 'auth/google-start') return handleGoogleStart(req, res);
   if (route === 'auth/google-callback') return handleGoogleCallback(req, res);
@@ -814,4 +830,4 @@ export default async function handler(req, res) {
   if (route === 'admin/action') return handleAdminAction(req, res);
 
   return res.status(404).json({ ok: false, error: 'Route not found: ' + route });
-}
+               }
