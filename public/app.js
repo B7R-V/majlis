@@ -1,11 +1,54 @@
 const $ = (s, el = document) => el.querySelector(s);
 
-const themeToggle = $('#themeToggle');
-const googleBtn = $('#googleBtn');
-const loginForm = $('#loginForm');
-const authNote = $('#authNote');
-const toastEl = $('#toast');
+const token = localStorage.getItem('majlis_token');
+if (!token) window.location.href = '/';
 
+let me = null;
+try {
+  const stored = localStorage.getItem('majlis_user');
+  if (stored) {
+    const parsed = JSON.parse(stored);
+    if (parsed && parsed.id) me = parsed;
+  }
+} catch (e) { me = null; }
+
+if (!me) {
+  localStorage.clear();
+  window.location.href = '/';
+}
+
+const messagesEl = $('#messages');
+const composer = $('#composer');
+const input = $('#messageInput');
+const sendBtn = $('#sendBtn');
+const onlineList = $('#onlineList');
+const onlineCount = $('#onlineCount');
+
+let lastTimestamp = 0;
+let messageMap = new Map();
+let lastOnlineIds = '';
+
+const api = (path, opts = {}) =>
+  fetch(path, {
+    ...opts,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + token,
+      ...(opts.headers || {}),
+    },
+  }).then(async (r) => {
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 401) {
+      localStorage.clear();
+      window.location.href = '/';
+      throw new Error('Session expired');
+    }
+    if (!r.ok || !data.ok) throw new Error(data.error || 'Error');
+    return data;
+  });
+
+/* Toast */
+const toastEl = $('#toast');
 let toastTimer;
 function toast(msg, type = '') {
   if (!toastEl) return;
@@ -15,85 +58,206 @@ function toast(msg, type = '') {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2500);
 }
 
-function setNote(msg, ok = false) {
-  if (!authNote) return;
-  authNote.textContent = msg;
-  authNote.classList.toggle('ok', ok);
-}
-
+/* Theme */
 const savedTheme = localStorage.getItem('majlis_theme') || 'dark';
 document.documentElement.setAttribute('data-theme', savedTheme);
-
-themeToggle?.addEventListener('click', () => {
-  const current = document.documentElement.getAttribute('data-theme');
-  const next = current === 'dark' ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', next);
-  localStorage.setItem('majlis_theme', next);
+document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const c = document.documentElement.getAttribute('data-theme');
+    const n = c === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', n);
+    localStorage.setItem('majlis_theme', n);
+  });
 });
 
-const urlParams = new URLSearchParams(location.search);
-const errParam = urlParams.get('error');
-if (errParam) {
-  const errMsg = {
-    'auth_failed': 'Google verification failed',
-    'no_code': 'No verification code',
-    'banned': 'Your account is banned',
-    'invalid_state': 'Invalid session, try again',
-    'token_exchange': 'Token exchange failed',
-    'verify_failed': 'Google identity verification failed',
-    'internal': 'Server error',
-  }[errParam] || 'Error, try again';
-  setNote(`[${errParam}] ${errMsg}`);
-  history.replaceState({}, '', '/');
+/* Utils */
+function escapeHTML(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function escapeAttr(s) { return String(s ?? '').replace(/['"\\]/g, ''); }
+
+function avatarHTML(picture, name, cls = 'avatar') {
+  if (picture) return `<div class="${cls}" style="background-image:url('${escapeAttr(picture)}')"></div>`;
+  const initial = (name || '?').toString().trim().charAt(0).toUpperCase() || '?';
+  return `<div class="${cls}">${escapeHTML(initial)}</div>`;
 }
 
-if (localStorage.getItem('majlis_token')) {
-  window.location.href = '/chat';
+function formatTime(ts) {
+  return new Date(ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
 }
 
-loginForm?.addEventListener('submit', (e) => {
-  e.preventDefault();
-  setNote('');
+function isAtBottom() {
+  return messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 120;
+}
 
-  const fd = new FormData(loginForm);
-  const email = fd.get('email').trim().toLowerCase();
-  const password = fd.get('password');
+/* Sidebar user */
+function renderSidebarUser() {
+  const box = document.getElementById('sidebarUser');
+  if (!box || !me) return;
+  box.innerHTML = `
+    ${avatarHTML(me.picture, me.display_name || me.username)}
+    <div class="user-info">
+      <div class="user-name">
+        <span>${escapeHTML(me.display_name || me.username || 'User')}</span>
+      </div>
+    </div>
+  `;
+}
 
-  if (!email || !password) {
-    setNote('Fill all fields');
-    return;
+/* Render message */
+function renderMessage(m) {
+  if (messageMap.has(m.id)) return;
+  const isOwn = me && m.user_id === me.id;
+
+  const el = document.createElement('div');
+  el.className = 'msg' + (isOwn ? ' own' : '');
+  el.dataset.id = m.id;
+  el.dataset.ts = m.created_at;
+
+  const showAvatar = !isOwn;
+
+  el.innerHTML = `
+    ${showAvatar ? `<div class="msg-avatar">${
+      m.picture
+        ? `<div style="width:100%;height:100%;background-image:url('${escapeAttr(m.picture)}');background-size:cover;background-position:center;border-radius:50%;"></div>`
+        : escapeHTML((m.display_name || m.username || '?').charAt(0).toUpperCase())
+    }</div>` : ''}
+    <div class="msg-body">
+      ${showAvatar ? `<div class="msg-author">${escapeHTML(m.display_name || m.username)}</div>` : ''}
+      <div class="msg-bubble">
+        <div class="msg-content">${escapeHTML(m.content || '').replace(/\n/g, '<br>')}</div>
+        <div class="msg-time">${formatTime(m.created_at)}</div>
+      </div>
+    </div>
+  `;
+
+  messagesEl.appendChild(el);
+  messageMap.set(m.id, m);
+}
+
+/* Poll messages */
+async function pollMessages() {
+  try {
+    const url = lastTimestamp > 0 ? `/api/messages?after=${lastTimestamp}` : '/api/messages?limit=50';
+    const data = await api(url);
+
+    if (!data.messages.length) return;
+
+    const wasAtBottom = isAtBottom();
+
+    if (lastTimestamp === 0) {
+      messagesEl.innerHTML = '';
+      messageMap.clear();
+      data.messages.forEach(renderMessage);
+      requestAnimationFrame(() => { messagesEl.scrollTop = messagesEl.scrollHeight; });
+    } else {
+      data.messages.forEach(renderMessage);
+      if (wasAtBottom) {
+        requestAnimationFrame(() => { messagesEl.scrollTop = messagesEl.scrollHeight; });
+      }
+    }
+
+    lastTimestamp = Math.max(...data.messages.map(x => x.created_at), lastTimestamp);
+  } catch (e) {
+    console.error('poll error:', e.message);
   }
+}
 
-  const btn = loginForm.querySelector('button[type=submit]');
-  btn.disabled = true;
-  setNote('Logging in...', true);
+/* Poll online */
+async function pollOnline() {
+  try {
+    const data = await api('/api/users?online=1');
 
-  fetch('/api/auth/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  })
-    .then(async (r) => {
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok || !data.ok) throw new Error(data.error || 'Login failed');
-      return data;
-    })
-    .then((data) => {
-      localStorage.setItem('majlis_token', data.token);
-      localStorage.setItem('majlis_user', JSON.stringify(data.user));
-      setNote('Success, entering...', true);
-      toast('Welcome', 'ok');
-      setTimeout(() => { window.location.href = '/chat'; }, 400);
-    })
-    .catch((err) => {
-      btn.disabled = false;
-      setNote(err.message || 'Invalid credentials');
+    const ids = data.users.map(u => u.id).sort().join(',');
+    if (ids === lastOnlineIds) return;
+    lastOnlineIds = ids;
+
+    onlineCount.textContent = data.users.length;
+    onlineList.innerHTML = '';
+    data.users.forEach(u => {
+      const el = document.createElement('div');
+      el.className = 'online-user';
+      el.innerHTML = `
+        ${avatarHTML(u.picture, u.display_name || u.username)}
+        <div class="name">${escapeHTML(u.display_name || u.username)}</div>
+      `;
+      onlineList.appendChild(el);
     });
+  } catch (e) {}
+}
+
+/* Send message */
+async function sendMessage() {
+  const content = input.value.trim();
+  if (!content) return;
+
+  sendBtn.disabled = true;
+  try {
+    const data = await api('/api/messages', {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    });
+
+    input.value = '';
+    input.style.height = 'auto';
+
+    if (data.message.created_at > lastTimestamp) {
+      lastTimestamp = data.message.created_at;
+    }
+    renderMessage(data.message);
+    requestAnimationFrame(() => { messagesEl.scrollTop = messagesEl.scrollHeight; });
+  } catch (err) {
+    toast(err.message, 'bad');
+  } finally {
+    sendBtn.disabled = false;
+  }
+}
+
+/* Form */
+composer?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  sendMessage();
 });
 
-googleBtn?.addEventListener('click', () => {
-  setNote('');
-  googleBtn.disabled = true;
-  setNote('Redirecting to Google...', true);
-  window.location.href = '/api/auth/google-start';
+sendBtn?.addEventListener('click', (e) => {
+  e.preventDefault();
+  sendMessage();
 });
+
+input?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendMessage();
+  }
+});
+
+input?.addEventListener('input', () => {
+  input.style.height = 'auto';
+  input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+});
+
+/* Logout */
+document.getElementById('logoutBtn')?.addEventListener('click', () => {
+  localStorage.removeItem('majlis_token');
+  localStorage.removeItem('majlis_user');
+  window.location.href = '/';
+});
+
+/* Init */
+async function init() {
+  renderSidebarUser();
+  await pollMessages();
+  await pollOnline();
+
+  setInterval(pollMessages, 3000);
+  setInterval(pollOnline, 5000);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    pollMessages();
+    pollOnline();
+  }
+});
+
+init();
