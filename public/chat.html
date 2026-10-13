@@ -72,6 +72,16 @@
 
       <div class="messages" id="messages"></div>
 
+      <div class="reply-bar hidden" id="replyBar">
+        <div class="reply-content">
+          <div class="reply-label">Replying to <span id="replyName"></span></div>
+          <div class="reply-text" id="replyText"></div>
+        </div>
+        <button class="icon-btn" id="cancelReply" title="Cancel">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
       <form class="composer" id="composer">
         <textarea id="messageInput" placeholder="Write a message..." rows="1" maxlength="2000"></textarea>
         <button type="button" class="send-btn" id="sendBtn">
