@@ -12,7 +12,7 @@
 </head>
 <body class="chat-page">
 
-  <div class="chat-app">
+  <div class="view chat-app" id="chatView">
 
     <aside class="chat-sidebar">
       <div class="sidebar-header">
@@ -28,6 +28,10 @@
       <div class="sidebar-user" id="sidebarUser"></div>
 
       <div class="sidebar-actions">
+        <button class="sidebar-action" id="myProfileBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <span>My Profile</span>
+        </button>
         <button class="sidebar-action danger" id="logoutBtn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
           <span>Logout</span>
@@ -64,8 +68,16 @@
 
   </div>
 
+  <div class="view hidden" id="profileView">
+    <div class="profile-wrap" id="profileContent"></div>
+  </div>
+
+  <div class="view hidden" id="editView">
+    <div class="edit-wrap" id="editContent"></div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script src="/chat.js"></script>
 </body>
-                                  </html>
+  </html>
