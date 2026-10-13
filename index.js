@@ -63,7 +63,6 @@ function findAdminByEmail(admins, email) {
   return null;
 }
 
-/* Robust user insert — handles missing columns gracefully */
 async function upsertAdmin(userId, email, username, role) {
   const now = Date.now();
 
@@ -74,7 +73,6 @@ async function upsertAdmin(userId, email, username, role) {
     });
 
     if (existing.rows.length) {
-      // Update existing
       await db.execute({
         sql: 'UPDATE users SET last_seen = ?, role = ?, email = ?, verified = 1 WHERE id = ?',
         args: [now, role, email, userId],
@@ -85,7 +83,6 @@ async function upsertAdmin(userId, email, username, role) {
       return;
     }
 
-    // Try full insert
     try {
       await db.execute({
         sql: `INSERT INTO users (id, email, username, display_name, picture, bio, role, verified, banned, muted, created_at, last_seen, username_changed_at, name_changed_at)
@@ -93,7 +90,6 @@ async function upsertAdmin(userId, email, username, role) {
         args: [userId, email, username, username, role, now, now, now, now],
       });
     } catch (insertErr) {
-      // Fallback: minimal insert (only guaranteed columns)
       console.error('Full insert failed, trying minimal:', insertErr.message);
       await db.execute({
         sql: `INSERT INTO users (id, email, username, role, verified, banned, created_at, last_seen)
@@ -268,7 +264,6 @@ async function handleGoogleCallback(req, res) {
           args: [id, sub, email, username, name || username, picture || '', role, verified, now, now, now, now],
         });
       } catch (e) {
-        // Fallback minimal
         await db.execute({
           sql: `INSERT INTO users (id, google_id, email, username, role, verified, banned, created_at, last_seen)
                 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`,
@@ -848,19 +843,20 @@ async function handleAdminAction(req, res) {
 /* ============ ROUTER ============ */
 
 export default async function handler(req, res) {
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  const pathname = url.pathname;
-  let route = pathname.replace(/^\/api\/?/, '').replace(/\/$/, '');
+  // Route comes from query param (?route=auth/login) set by vercel.json rewrites
+  let route = req.query.route || '';
 
-  if (req.query && req.query.path) {
-    const pathArr = req.query.path;
-    const fromPath = Array.isArray(pathArr) ? pathArr.join('/') : String(pathArr);
-    if (fromPath) route = fromPath;
+  // Fallback: parse from URL if route is empty
+  if (!route) {
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    route = url.pathname.replace(/^\/api\/?/, '').replace(/\/$/, '');
+    if (route === 'index' || route === '') route = '';
   }
 
-  if (!req.query) req.query = {};
+  // Ensure all query params are accessible
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   for (const [key, val] of url.searchParams.entries()) {
-    if (!(key in req.query)) req.query[key] = val;
+    if (key !== 'route' && !(key in req.query)) req.query[key] = val;
   }
 
   if (route === 'auth/login') return handleLogin(req, res);
@@ -877,4 +873,4 @@ export default async function handler(req, res) {
   if (route === 'admin/action') return handleAdminAction(req, res);
 
   return res.status(404).json({ ok: false, error: 'Route not found: ' + route });
-                    }
+}
