@@ -56,6 +56,7 @@
 .sidebar-action svg { width: 1.05rem; height: 1.05rem; flex-shrink: 0; }
 .sidebar-action:hover { background: var(--surface-2); color: var(--text); }
 .sidebar-action.danger:hover { background: rgba(209,90,90,.1); color: var(--bad); }
+.sidebar-action.hidden { display: none; }
 
 .sidebar-section { padding: 1rem .5rem; flex: 1; }
 .sidebar-title {
@@ -77,10 +78,14 @@
 .online-user .avatar { width: 1.9rem; height: 1.9rem; font-size: .75rem; }
 .online-user .name {
   font-size: .85rem; font-weight: 500;
+  display: flex; align-items: center; gap: .3rem;
+  overflow: hidden;
+}
+.online-user .name > span:first-child {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
-/* Backdrop for mobile */
+/* Backdrop */
 .sidebar-backdrop {
   position: fixed; inset: 0;
   background: rgba(0,0,0,.5); backdrop-filter: blur(4px);
@@ -148,6 +153,7 @@
 .msg-author {
   font-size: .72rem; font-weight: 600; color: var(--accent-hi);
   margin-bottom: .2rem; cursor: pointer;
+  display: flex; align-items: center; gap: .3rem;
 }
 .msg-author:hover { text-decoration: underline; }
 .msg.own .msg-author { display: none; }
@@ -158,12 +164,11 @@
 }
 .msg.own .msg-time { text-align: right; }
 
-/* Deleted (user-deleted) */
 .msg.deleted .msg-content {
   font-style: italic; color: var(--text-4); font-size: .82rem;
 }
 
-/* Reply preview inside bubble */
+/* Reply preview */
 .msg-reply-preview {
   background: rgba(0,0,0,.25);
   border-inline-start: 3px solid var(--accent);
@@ -186,7 +191,7 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
-/* Swipe icon */
+/* Swipe */
 .msg-swipe-icon {
   position: absolute;
   top: 50%;
@@ -271,7 +276,7 @@
 .icon-btn:hover { background: var(--surface-2); color: var(--text); }
 .icon-btn svg { width: 1.1rem; height: 1.1rem; }
 
-/* ============ Profile / Edit ============ */
+/* ============ Profile ============ */
 .profile-wrap { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 1.25rem; }
 .page-header {
   display: flex; align-items: center; gap: .75rem;
@@ -307,7 +312,6 @@
 .role-chip.owner { background: rgba(245,158,11,.1); color: #f59e0b; border-color: rgba(245,158,11,.3); }
 .role-chip.admin { background: rgba(167,139,250,.1); color: #a78bfa; border-color: rgba(167,139,250,.3); }
 .role-chip.member { background: var(--surface-2); color: var(--text-3); border-color: var(--border); }
-.role-chip.verified { background: rgba(91,138,196,.1); color: var(--accent); border-color: rgba(91,138,196,.3); }
 
 .profile-bio-block {
   background: var(--surface-2); border: 1px solid var(--border);
@@ -385,7 +389,6 @@ textarea.field { resize: vertical; min-height: 5rem; line-height: 1.7; }
 .field-note { font-size: .68rem; color: var(--warn); margin-inline-start: .35rem; }
 .edit-footer { display: flex; gap: .5rem; justify-content: flex-end; margin-top: .5rem; }
 
-/* Upload button */
 .upload-btn {
   display: inline-flex; align-items: center; gap: .5rem;
   padding: .55rem 1rem; border-radius: .5rem;
@@ -397,7 +400,6 @@ textarea.field { resize: vertical; min-height: 5rem; line-height: 1.7; }
 .upload-btn:hover { background: var(--surface-3); border-color: var(--accent); color: var(--text); }
 .upload-btn svg { width: 1rem; height: 1rem; }
 
-/* Avatar presets */
 .avatar-choices { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
 .avatar-choice {
   width: 2.6rem; height: 2.6rem; border-radius: 50%;
@@ -408,6 +410,59 @@ textarea.field { resize: vertical; min-height: 5rem; line-height: 1.7; }
 }
 .avatar-choice:hover { transform: scale(1.1); border-color: var(--accent); }
 .avatar-choice.active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+
+/* Badges */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  color: var(--accent);
+  flex-shrink: 0;
+  cursor: help;
+  position: relative;
+  vertical-align: middle;
+}
+.badge svg { width: 100%; height: 100%; }
+.badge.owner { color: #f59e0b; }
+.badge.admin { color: #a78bfa; }
+.badge.verified { color: #5b8ac4; }
+.badge.muted { color: #c9a227; }
+.badge.banned { color: #d15a5a; }
+
+.badge::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: 140%;
+  left: 50%;
+  transform: translateX(-50%) scale(.85);
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: .7rem;
+  font-family: 'Noto Kufi Arabic', system-ui, sans-serif;
+  font-weight: 500;
+  padding: .35rem .65rem;
+  border-radius: .4rem;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: all .2s var(--tr);
+  border: 1px solid var(--border-hi);
+  box-shadow: 0 8px 20px -8px rgba(0,0,0,.6);
+  z-index: 1000;
+}
+.badge:hover::after,
+.badge.tip-open::after {
+  opacity: 1;
+  transform: translateX(-50%) scale(1);
+}
+
+.avatar-xl + .profile-head-info .badge,
+.profile-display-name .badge {
+  width: 1.3rem;
+  height: 1.3rem;
+}
 
 /* Animations */
 @keyframes pulseRing { 0% { transform: scale(1); opacity: .6; } 100% { transform: scale(2.5); opacity: 0; } }
@@ -435,4 +490,4 @@ textarea.field { resize: vertical; min-height: 5rem; line-height: 1.7; }
   .profile-display-name { font-size: 1.25rem; }
   #profileView, #editView { padding: 1rem .75rem; }
   .page-header { padding: .75rem 1rem; }
-  }
+}
