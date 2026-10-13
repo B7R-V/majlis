@@ -21,7 +21,6 @@ if (!me || !me.id) {
   throw new Error('No user');
 }
 
-/* Toast */
 const toastEl = $('#toast');
 let toastTimer;
 function toast(msg, type = '') {
@@ -32,7 +31,6 @@ function toast(msg, type = '') {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2500);
 }
 
-/* Theme */
 const savedTheme = localStorage.getItem('majlis_theme') || 'dark';
 document.documentElement.setAttribute('data-theme', savedTheme);
 document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
@@ -44,7 +42,6 @@ document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
   });
 });
 
-/* Utils */
 function escapeHTML(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
@@ -56,7 +53,6 @@ function avatarHTML(picture, name) {
   return `<div class="avatar">${escapeHTML(initial)}</div>`;
 }
 
-/* API */
 const api = (path, opts = {}) =>
   fetch(path, {
     ...opts,
@@ -80,7 +76,6 @@ const api = (path, opts = {}) =>
     return data;
   });
 
-/* State */
 const usersList = $('#usersList');
 const adminMessages = $('#adminMessages');
 const searchUsers = $('#searchUsers');
@@ -91,7 +86,6 @@ let chatOpen = true;
 let allUsers = [];
 let allMessages = [];
 
-/* Load all */
 async function loadAll() {
   try {
     const [usersData, msgsData] = await Promise.all([
@@ -121,7 +115,6 @@ async function loadAll() {
   }
 }
 
-/* Render users */
 function renderUsers() {
   const q = searchUsers.value.trim().toLowerCase();
   const filter = filterUsers.value;
@@ -213,7 +206,6 @@ function renderUsers() {
   });
 }
 
-/* Render messages */
 function renderMessages() {
   adminMessages.innerHTML = '';
 
@@ -226,9 +218,13 @@ function renderMessages() {
     const el = document.createElement('div');
     el.className = 'admin-msg' + (m.is_deleted ? ' deleted' : '');
 
-    const text = m.is_deleted
-      ? 'Message deleted'
-      : escapeHTML((m.content || '').slice(0, 500));
+    let text = '';
+    if (m.is_deleted) {
+      text = m.deleted_by === 'admin' ? '🚫 Removed by admin' : 'Deleted by author';
+    } else {
+      text = escapeHTML((m.content || '').slice(0, 500));
+    }
+
     const time = new Date(m.created_at).toLocaleString('en-GB');
 
     el.innerHTML = `
@@ -258,7 +254,6 @@ function renderMessages() {
   });
 }
 
-/* Controls */
 toggleChatBtn?.addEventListener('click', async () => {
   try {
     const data = await api('/api/admin/messages', {
@@ -293,7 +288,6 @@ $('#refreshBtn')?.addEventListener('click', () => {
   toast('Refreshed', 'ok');
 });
 
-/* Tabs */
 document.querySelectorAll('.tab').forEach(tab => {
   tab.addEventListener('click', () => {
     const name = tab.dataset.tab;
@@ -304,7 +298,6 @@ document.querySelectorAll('.tab').forEach(tab => {
   });
 });
 
-/* Search / filter */
 let searchTimer;
 searchUsers?.addEventListener('input', () => {
   clearTimeout(searchTimer);
@@ -312,7 +305,7 @@ searchUsers?.addEventListener('input', () => {
 });
 filterUsers?.addEventListener('change', renderUsers);
 
-/* ============ INIT: server-side auth check ============ */
+/* Init with server-side auth check */
 (async () => {
   try {
     const r = await fetch('/api/admin/users', {
@@ -322,7 +315,6 @@ filterUsers?.addEventListener('change', renderUsers);
       window.location.replace('/chat.html');
       return;
     }
-    // Verified admin — show content
     document.getElementById('adminContent').style.visibility = 'visible';
     await loadAll();
     setInterval(loadAll, 10000);
