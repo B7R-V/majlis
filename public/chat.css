@@ -491,3 +491,99 @@ textarea.field { resize: vertical; min-height: 5rem; line-height: 1.7; }
   #profileView, #editView { padding: 1rem .75rem; }
   .page-header { padding: .75rem 1rem; }
 }
+/* ============ Chat Closed Banner ============ */
+.chat-closed-banner {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: .7rem 1rem;
+  background: rgba(209,90,90,.1);
+  border-bottom: 1px solid rgba(209,90,90,.3);
+  color: #d15a5a;
+  font-size: .85rem;
+  font-weight: 500;
+  animation: slideUp .3s var(--tr) both;
+}
+.chat-closed-banner.hidden { display: none; }
+
+/* ============ Muted Banner ============ */
+.muted-banner {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: .6rem 1rem;
+  background: rgba(201,162,39,.1);
+  border-top: 1px solid rgba(201,162,39,.3);
+  color: #c9a227;
+  font-size: .82rem;
+  font-weight: 500;
+  animation: slideUp .3s var(--tr) both;
+}
+.muted-banner.hidden { display: none; }
+
+/* ============ Banned Screen ============ */
+.banned-screen {
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 2rem 1rem;
+  background: var(--canvas);
+  text-align: center;
+}
+.banned-card {
+  max-width: 420px;
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid rgba(209,90,90,.3);
+  border-radius: 1rem;
+  padding: 2rem 1.5rem;
+  box-shadow: 0 24px 60px -20px rgba(209,90,90,.3);
+  animation: fadeIn .5s var(--tr) both;
+}
+.banned-icon {
+  width: 4rem;
+  height: 4rem;
+  margin: 0 auto 1.25rem;
+  border-radius: 50%;
+  background: rgba(209,90,90,.1);
+  border: 2px solid rgba(209,90,90,.3);
+  display: grid;
+  place-items: center;
+  color: #d15a5a;
+}
+.banned-icon svg { width: 2rem; height: 2rem; }
+.banned-title {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: #d15a5a;
+  margin-bottom: .5rem;
+}
+.banned-desc {
+  color: var(--text-2);
+  font-size: .9rem;
+  line-height: 1.7;
+  margin-bottom: 1.5rem;
+}
+.banned-btn {
+  width: 100%;
+  padding: .8rem;
+  border-radius: .55rem;
+  background: transparent;
+  border: 1px solid #d15a5a;
+  color: #d15a5a;
+  font-size: .9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all .2s var(--tr);
+  font-family: inherit;
+}
+.banned-btn:hover {
+  background: rgba(209,90,90,.1);
+  transform: translateY(-1px);
+}
+.banned-btn:active { transform: translateY(0); }
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+  }
