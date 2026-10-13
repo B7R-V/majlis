@@ -5,7 +5,7 @@
 
 /* ============ Chat Layout ============ */
 .chat-page { height: 100dvh; overflow: hidden; display: flex; }
-.chat-app { display: grid; grid-template-columns: 1fr 280px; width: 100%; height: 100dvh; }
+.chat-app { display: grid; grid-template-columns: 1fr 280px; width: 100%; height: 100dvh; position: relative; }
 
 /* Sidebar */
 .chat-sidebar {
@@ -89,6 +89,22 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
+/* Backdrop for mobile */
+.sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,.5);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .3s var(--tr);
+  z-index: 90;
+}
+.sidebar-backdrop.show {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 /* Main */
 .chat-main {
   display: flex; flex-direction: column; overflow: hidden;
@@ -110,6 +126,9 @@
   background: var(--ok); animation: pulseRing 1.8s var(--tr) infinite;
 }
 .live-text { font-size: .72rem; color: var(--ok); font-weight: 500; }
+
+/* Hide menu button on desktop */
+#menuBtn { display: none; }
 
 /* Messages */
 .messages {
@@ -199,6 +218,7 @@
   width: 2.15rem; height: 2.15rem; border-radius: .5rem;
   display: grid; place-items: center; color: var(--text-2);
   transition: all .2s var(--tr);
+  flex-shrink: 0;
 }
 .icon-btn:hover { background: var(--surface-2); color: var(--text); }
 .icon-btn svg { width: 1.1rem; height: 1.1rem; }
@@ -417,9 +437,25 @@ textarea.field { resize: vertical; min-height: 5rem; line-height: 1.7; }
   50% { opacity: 1; transform: scale(1.15); }
 }
 
+/* ============ Mobile ============ */
 @media (max-width: 768px) {
   .chat-app { grid-template-columns: 1fr; }
-  .chat-sidebar { display: none; }
+
+  .chat-sidebar {
+    position: fixed;
+    top: 0; bottom: 0; right: 0;
+    width: 280px;
+    max-width: 85vw;
+    z-index: 100;
+    transform: translateX(100%);
+    transition: transform .3s var(--tr);
+    box-shadow: -20px 0 60px -20px rgba(0,0,0,.5);
+  }
+  .chat-sidebar.open { transform: translateX(0); }
+
+  #menuBtn { display: grid; }
+  #sidebarClose { display: grid !important; }
+
   .msg-body { max-width: 85%; }
   .messages { padding: .85rem .5rem .75rem; }
   .composer { padding: .6rem .75rem; }
