@@ -27,6 +27,10 @@ const input = $('#messageInput');
 const sendBtn = $('#sendBtn');
 const onlineList = $('#onlineList');
 const onlineCount = $('#onlineCount');
+const sidebar = $('#sidebar');
+const sidebarBackdrop = $('#sidebarBackdrop');
+const menuBtn = $('#menuBtn');
+const sidebarClose = $('#sidebarClose');
 
 let lastTimestamp = 0;
 let messageMap = new Map();
@@ -74,6 +78,20 @@ document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
   });
 });
 
+/* Sidebar open/close */
+function openSidebar() {
+  sidebar.classList.add('open');
+  sidebarBackdrop.classList.add('show');
+}
+function closeSidebar() {
+  sidebar.classList.remove('open');
+  sidebarBackdrop.classList.remove('show');
+}
+
+menuBtn?.addEventListener('click', openSidebar);
+sidebarClose?.addEventListener('click', closeSidebar);
+sidebarBackdrop?.addEventListener('click', closeSidebar);
+
 /* Utils */
 function escapeHTML(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -106,6 +124,7 @@ function showView(name) {
       messagesEl.scrollTop = messagesEl.scrollHeight;
     });
   }
+  closeSidebar();
 }
 
 /* Sidebar user */
