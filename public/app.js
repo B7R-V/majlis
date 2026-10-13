@@ -21,7 +21,6 @@ function setNote(msg, ok = false) {
   authNote.classList.toggle('ok', ok);
 }
 
-/* Theme */
 const savedTheme = localStorage.getItem('majlis_theme') || 'dark';
 document.documentElement.setAttribute('data-theme', savedTheme);
 
@@ -32,7 +31,6 @@ themeToggle?.addEventListener('click', () => {
   localStorage.setItem('majlis_theme', next);
 });
 
-/* URL params (error messages) */
 const urlParams = new URLSearchParams(location.search);
 const errParam = urlParams.get('error');
 if (errParam) {
@@ -49,7 +47,7 @@ if (errParam) {
   history.replaceState({}, '', '/');
 }
 
-/* ⭐ التحقق من التوكن بدل الـ redirect الأعمى */
+/* التحقق من التوكن بدل redirect أعمى */
 (async () => {
   const existingToken = localStorage.getItem('majlis_token');
   if (!existingToken) return;
@@ -62,16 +60,12 @@ if (errParam) {
       window.location.replace('/chat.html');
       return;
     }
-  } catch (e) {
-    // ignore
-  }
+  } catch (e) {}
 
-  // التوكن باطل → امسحه وخلّي المستخدم يسجّل
   localStorage.removeItem('majlis_token');
   localStorage.removeItem('majlis_user');
 })();
 
-/* Login form */
 loginForm?.addEventListener('submit', (e) => {
   e.preventDefault();
   setNote('');
@@ -104,9 +98,7 @@ loginForm?.addEventListener('submit', (e) => {
       localStorage.setItem('majlis_user', JSON.stringify(data.user));
       setNote('Success, entering...', true);
       toast('Welcome', 'ok');
-      setTimeout(() => {
-        window.location.replace('/chat.html');
-      }, 400);
+      setTimeout(() => { window.location.replace('/chat.html'); }, 400);
     })
     .catch((err) => {
       btn.disabled = false;
@@ -114,7 +106,6 @@ loginForm?.addEventListener('submit', (e) => {
     });
 });
 
-/* Google */
 googleBtn?.addEventListener('click', () => {
   setNote('');
   googleBtn.disabled = true;
