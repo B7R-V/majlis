@@ -1,4 +1,5 @@
 {
+  "outputDirectory": "public",
   "cleanUrls": true,
   "rewrites": [
     { "source": "/api/auth/login", "destination": "/api/index?route=auth/login" },
