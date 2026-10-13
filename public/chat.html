@@ -70,7 +70,21 @@
         </div>
       </header>
 
+      <div class="chat-closed-banner hidden" id="chatClosedBanner">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:1.15rem;height:1.15rem;flex-shrink:0;">
+          <circle cx="12" cy="12" r="10"/><path d="M4.93 4.93l14.14 14.14"/>
+        </svg>
+        <span>Chat is currently closed 🛑</span>
+      </div>
+
       <div class="messages" id="messages"></div>
+
+      <div class="muted-banner hidden" id="mutedBanner">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:1rem;height:1rem;flex-shrink:0;">
+          <path d="M11 5L6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6"/>
+        </svg>
+        <span>You are muted — you cannot send messages</span>
+      </div>
 
       <div class="reply-bar hidden" id="replyBar">
         <div class="reply-content">
@@ -100,8 +114,26 @@
     <div class="edit-wrap" id="editContent"></div>
   </div>
 
+  <div class="view hidden" id="bannedView">
+    <div class="banned-screen">
+      <div class="banned-card">
+        <div class="banned-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"/><path d="M4.93 4.93l14.14 14.14"/>
+          </svg>
+        </div>
+        <div class="banned-title">You have been banned</div>
+        <div class="banned-desc">
+          Your account has been banned by the administration.<br>
+          You can no longer access the chat or send messages.
+        </div>
+        <button class="banned-btn" id="requestUnbanBtn">Request Unban</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script src="/chat.js"></script>
 </body>
-  </html>
+                                            </html>
