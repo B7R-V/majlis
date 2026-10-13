@@ -63,6 +63,51 @@ function findAdminByEmail(admins, email) {
   return null;
 }
 
+/* Robust user insert — handles missing columns gracefully */
+async function upsertAdmin(userId, email, username, role) {
+  const now = Date.now();
+
+  try {
+    const existing = await db.execute({
+      sql: 'SELECT id, banned FROM users WHERE id = ?',
+      args: [userId],
+    });
+
+    if (existing.rows.length) {
+      // Update existing
+      await db.execute({
+        sql: 'UPDATE users SET last_seen = ?, role = ?, email = ?, verified = 1 WHERE id = ?',
+        args: [now, role, email, userId],
+      });
+      if (existing.rows[0].banned) {
+        throw new Error('BANNED');
+      }
+      return;
+    }
+
+    // Try full insert
+    try {
+      await db.execute({
+        sql: `INSERT INTO users (id, email, username, display_name, picture, bio, role, verified, banned, muted, created_at, last_seen, username_changed_at, name_changed_at)
+              VALUES (?, ?, ?, ?, '', 'Admin', ?, 1, 0, 0, ?, ?, ?, ?)`,
+        args: [userId, email, username, username, role, now, now, now, now],
+      });
+    } catch (insertErr) {
+      // Fallback: minimal insert (only guaranteed columns)
+      console.error('Full insert failed, trying minimal:', insertErr.message);
+      await db.execute({
+        sql: `INSERT INTO users (id, email, username, role, verified, banned, created_at, last_seen)
+              VALUES (?, ?, ?, ?, 1, 0, ?, ?)`,
+        args: [userId, email, username, role, now, now],
+      });
+    }
+  } catch (e) {
+    if (e.message === 'BANNED') throw e;
+    console.error('upsertAdmin error:', e.message);
+    throw e;
+  }
+}
+
 /* ============ AUTH: LOGIN ============ */
 
 async function handleLogin(req, res) {
@@ -85,29 +130,18 @@ async function handleLogin(req, res) {
   }
 
   if (!account || account.password !== password) {
-    return res.status(401).json({ ok: false, error: 'Invalid credentials' });
+    return res.status(401).json({ ok: false, error: 'Invalid email or password' });
   }
 
   const role = account.role || 'admin';
   const userId = `admin:${username}`;
-  const now = Date.now();
 
   try {
-    const existing = await db.execute({ sql: 'SELECT id FROM users WHERE id = ?', args: [userId] });
-
-    if (existing.rows.length) {
-      await db.execute({
-        sql: 'UPDATE users SET last_seen = ?, role = ?, email = ?, verified = 1 WHERE id = ?',
-        args: [now, role, account.email, userId],
-      });
-    } else {
-      await db.execute({
-        sql: `INSERT INTO users (id, email, username, display_name, picture, bio, role, verified, banned, created_at, last_seen, username_changed_at, name_changed_at)
-              VALUES (?, ?, ?, ?, '', 'Admin', ?, 1, 0, ?, ?, ?, ?)`,
-        args: [userId, account.email, username, username, role, now, now, now, now],
-      });
-    }
+    await upsertAdmin(userId, account.email, username, role);
   } catch (e) {
+    if (e.message === 'BANNED') {
+      return res.status(403).json({ ok: false, error: 'Account banned' });
+    }
     return res.status(500).json({ ok: false, error: 'DB error: ' + e.message });
   }
 
@@ -131,6 +165,7 @@ async function handleLogin(req, res) {
       verified: true,
       isAdmin: true,
       banned: false,
+      muted: false,
     },
   });
 }
@@ -226,17 +261,26 @@ async function handleGoogleCallback(req, res) {
       const role = adminMatch ? adminMatch.role : 'user';
       const verified = adminMatch ? 1 : 0;
 
-      await db.execute({
-        sql: `INSERT INTO users (id, google_id, email, username, display_name, picture, bio, role, verified, banned, created_at, last_seen, username_changed_at, name_changed_at)
-              VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, 0, ?, ?, ?, ?)`,
-        args: [id, sub, email, username, name || username, picture || '', role, verified, now, now, now, now],
-      });
+      try {
+        await db.execute({
+          sql: `INSERT INTO users (id, google_id, email, username, display_name, picture, bio, role, verified, banned, muted, created_at, last_seen, username_changed_at, name_changed_at)
+                VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, 0, 0, ?, ?, ?, ?)`,
+          args: [id, sub, email, username, name || username, picture || '', role, verified, now, now, now, now],
+        });
+      } catch (e) {
+        // Fallback minimal
+        await db.execute({
+          sql: `INSERT INTO users (id, google_id, email, username, role, verified, banned, created_at, last_seen)
+                VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+          args: [id, sub, email, username, role, verified, now, now],
+        });
+      }
 
       user = {
         id, google_id: sub, email, username,
         display_name: name || username,
         picture: picture || '', bio: '',
-        role, verified, banned: 0,
+        role, verified, banned: 0, muted: 0,
         created_at: now, last_seen: now,
       };
     }
@@ -264,6 +308,7 @@ async function handleGoogleCallback(req, res) {
       verified: !!user.verified,
       isAdmin: user.role === 'admin' || user.role === 'owner',
       banned: !!user.banned,
+      muted: !!user.muted,
     };
 
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script>
@@ -361,10 +406,13 @@ async function handleMessages(req, res) {
         sql: 'SELECT banned, muted FROM users WHERE id = ?',
         args: [user.sub],
       });
-      if (userRow.rows.length) {
-        if (userRow.rows[0].banned) return res.status(403).json({ ok: false, error: 'Banned' });
-        if (userRow.rows[0].muted) return res.status(403).json({ ok: false, error: 'Muted' });
+
+      if (!userRow.rows.length) {
+        return res.status(404).json({ ok: false, error: 'User not found in DB. Please logout and login again.' });
       }
+
+      if (userRow.rows[0].banned) return res.status(403).json({ ok: false, error: 'You are banned' });
+      if (userRow.rows[0].muted) return res.status(403).json({ ok: false, error: 'You are muted' });
 
       const setting = await db.execute({
         sql: 'SELECT value FROM settings WHERE key = ?',
@@ -372,7 +420,7 @@ async function handleMessages(req, res) {
       });
       const chatOpen = setting.rows[0]?.value === '1';
       if (!chatOpen && !user.isAdmin) {
-        return res.status(403).json({ ok: false, error: 'Chat closed' });
+        return res.status(403).json({ ok: false, error: 'Chat is closed' });
       }
 
       const id = crypto.randomUUID();
@@ -519,10 +567,12 @@ async function handleMe(req, res) {
   if (req.method === 'GET') {
     try {
       const r = await db.execute({
-        sql: 'SELECT id, username, display_name, picture, cover, bio, role, verified, banned, username_changed_at, name_changed_at FROM users WHERE id = ?',
+        sql: 'SELECT id, username, display_name, picture, cover, bio, role, verified, banned, muted, username_changed_at, name_changed_at FROM users WHERE id = ?',
         args: [user.sub],
       });
-      if (!r.rows.length) return res.status(404).json({ ok: false, error: 'User not found' });
+      if (!r.rows.length) {
+        return res.status(404).json({ ok: false, error: 'User not found. Please logout and login again.' });
+      }
 
       const u = r.rows[0];
       return res.status(200).json({
@@ -537,6 +587,7 @@ async function handleMe(req, res) {
           role: u.role,
           verified: !!u.verified,
           banned: !!u.banned,
+          muted: !!u.muted,
           isAdmin: u.role === 'admin' || u.role === 'owner',
           username_changed_at: Number(u.username_changed_at || 0),
           name_changed_at: Number(u.name_changed_at || 0),
@@ -797,25 +848,21 @@ async function handleAdminAction(req, res) {
 /* ============ ROUTER ============ */
 
 export default async function handler(req, res) {
-  // Build route from URL
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
   let route = pathname.replace(/^\/api\/?/, '').replace(/\/$/, '');
 
-  // If Vercel filled req.query.path, prefer it
   if (req.query && req.query.path) {
     const pathArr = req.query.path;
     const fromPath = Array.isArray(pathArr) ? pathArr.join('/') : String(pathArr);
     if (fromPath) route = fromPath;
   }
 
-  // Ensure query params are available in req.query
   if (!req.query) req.query = {};
   for (const [key, val] of url.searchParams.entries()) {
     if (!(key in req.query)) req.query[key] = val;
   }
 
-  // Route matching
   if (route === 'auth/login') return handleLogin(req, res);
   if (route === 'auth/google-start') return handleGoogleStart(req, res);
   if (route === 'auth/google-callback') return handleGoogleCallback(req, res);
@@ -830,4 +877,4 @@ export default async function handler(req, res) {
   if (route === 'admin/action') return handleAdminAction(req, res);
 
   return res.status(404).json({ ok: false, error: 'Route not found: ' + route });
-               }
+                    }
