@@ -21,15 +21,6 @@ if (!me || !me.id) {
   throw new Error('No user');
 }
 
-/* التحقق من الأدمن */
-const isAdmin = me.isAdmin === true || me.role === 'admin' || me.role === 'owner';
-if (!isAdmin) {
-  window.location.replace('/chat.html');
-  throw new Error('Not admin');
-}
-
-document.getElementById('adminContent').style.visibility = 'visible';
-
 /* Toast */
 const toastEl = $('#toast');
 let toastTimer;
@@ -321,6 +312,21 @@ searchUsers?.addEventListener('input', () => {
 });
 filterUsers?.addEventListener('change', renderUsers);
 
-/* Init */
-loadAll();
-setInterval(loadAll, 10000);
+/* ============ INIT: server-side auth check ============ */
+(async () => {
+  try {
+    const r = await fetch('/api/admin/users', {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    if (!r.ok) {
+      window.location.replace('/chat.html');
+      return;
+    }
+    // Verified admin — show content
+    document.getElementById('adminContent').style.visibility = 'visible';
+    await loadAll();
+    setInterval(loadAll, 10000);
+  } catch (e) {
+    window.location.replace('/chat.html');
+  }
+})();
