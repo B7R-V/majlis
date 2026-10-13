@@ -36,11 +36,14 @@ const replyBar = $('#replyBar');
 const replyName = $('#replyName');
 const replyText = $('#replyText');
 const cancelReply = $('#cancelReply');
+const chatClosedBanner = $('#chatClosedBanner');
+const mutedBanner = $('#mutedBanner');
 
 let lastTimestamp = 0;
 let messageMap = new Map();
 let lastOnlineIds = '';
 let replyTarget = null;
+let chatOpen = true;
 
 const api = (path, opts = {}) =>
   fetch(path, {
@@ -56,6 +59,10 @@ const api = (path, opts = {}) =>
       localStorage.clear();
       window.location.replace('/index.html');
       throw new Error('Session expired');
+    }
+    if (r.status === 403 && data.error === 'You are banned') {
+      showBanned();
+      throw new Error('Banned');
     }
     if (!r.ok || !data.ok) throw new Error(data.error || 'Error');
     return data;
@@ -117,7 +124,17 @@ function isAtBottom() {
   return messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 120;
 }
 
-/* Badges */
+/* ============ Banned Screen ============ */
+function showBanned() {
+  closeSidebar();
+  // Hide all views
+  ['chatView', 'profileView', 'editView'].forEach(id => {
+    document.getElementById(id)?.classList.add('hidden');
+  });
+  document.getElementById('bannedView')?.classList.remove('hidden');
+}
+
+/* ============ Badges ============ */
 const BADGE_SVG = {
   owner: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z"/></svg>',
   admin: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>',
@@ -189,6 +206,34 @@ function renderSidebarUser() {
   box.onclick = () => openProfile(me.id);
 }
 
+/* ============ Chat Lock (closed + muted) ============ */
+function updateChatLock() {
+  // Chat closed banner
+  if (!chatOpen && !me.isAdmin) {
+    chatClosedBanner?.classList.remove('hidden');
+  } else {
+    chatClosedBanner?.classList.add('hidden');
+  }
+
+  // Muted banner
+  if (me.muted) {
+    mutedBanner?.classList.remove('hidden');
+  } else {
+    mutedBanner?.classList.add('hidden');
+  }
+
+  // Input state
+  if ((!chatOpen && !me.isAdmin) || me.muted) {
+    input.disabled = true;
+    sendBtn.disabled = true;
+    input.placeholder = me.muted ? 'You are muted' : 'Chat is closed';
+  } else {
+    input.disabled = false;
+    sendBtn.disabled = false;
+    input.placeholder = 'Write a message...';
+  }
+}
+
 /* Reply helpers */
 function buildReplyPreviewHTML(replyId) {
   const parent = messageMap.get(replyId);
@@ -210,6 +255,8 @@ function buildReplyPreviewHTML(replyId) {
 
 function setReply(m) {
   if (!m || m.is_deleted) return;
+  if (me.muted) { toast('You are muted', 'bad'); return; }
+  if (!chatOpen && !me.isAdmin) { toast('Chat is closed', 'bad'); return; }
   replyTarget = m;
   const name = m.display_name || m.username || 'User';
   replyName.textContent = name;
@@ -233,7 +280,7 @@ function scrollToMsg(id) {
   setTimeout(() => el.classList.remove('flash'), 1200);
 }
 
-/* Swipe to reply */
+/* Swipe */
 function attachSwipe(bodyEl, m) {
   if (!bodyEl) return;
   let startX = 0, startY = 0, curX = 0;
@@ -364,6 +411,10 @@ async function pollMessages() {
     const url = lastTimestamp > 0 ? `/api/messages?after=${lastTimestamp}` : '/api/messages?limit=50';
     const data = await api(url);
 
+    // Save chat state
+    chatOpen = data.chat_open;
+    updateChatLock();
+
     if (!data.messages.length) return;
 
     const wasAtBottom = isAtBottom();
@@ -387,7 +438,7 @@ async function pollMessages() {
 
     lastTimestamp = Math.max(...data.messages.map(x => x.created_at), lastTimestamp);
   } catch (e) {
-    console.error('poll error:', e.message);
+    if (e.message !== 'Banned') console.error('poll error:', e.message);
   }
 }
 
@@ -421,8 +472,11 @@ async function pollOnline() {
   } catch (e) {}
 }
 
-/* Send message */
+/* Send */
 async function sendMessage() {
+  if (me.muted) { toast('You are muted', 'bad'); return; }
+  if (!chatOpen && !me.isAdmin) { toast('Chat is closed', 'bad'); return; }
+
   const content = input.value.trim();
   if (!content) return;
 
@@ -449,6 +503,7 @@ async function sendMessage() {
     toast(err.message, 'bad');
   } finally {
     sendBtn.disabled = false;
+    updateChatLock();
   }
 }
 
@@ -535,11 +590,11 @@ async function openProfile(userId) {
     box.querySelector('#profileBack').addEventListener('click', () => showView('chat'));
     box.querySelector('#profileEditBtn')?.addEventListener('click', openEdit);
   } catch (e) {
-    toast(e.message, 'bad');
+    if (e.message !== 'Banned') toast(e.message, 'bad');
   }
 }
 
-/* Image upload helper */
+/* Image helper */
 function fileToDataURL(file, maxSize = 400, quality = 0.8) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -757,6 +812,7 @@ async function openEdit() {
         me = fresh.user;
         localStorage.setItem('majlis_user', JSON.stringify(me));
         renderSidebarUser();
+        updateChatLock();
         await pollOnline();
         await pollMessages();
         showView('chat');
@@ -770,7 +826,7 @@ async function openEdit() {
     updateCounts();
     renderPresets();
   } catch (e) {
-    toast(e.message, 'bad');
+    if (e.message !== 'Banned') toast(e.message, 'bad');
   }
 }
 
@@ -784,28 +840,38 @@ document.getElementById('logoutBtn')?.addEventListener('click', () => {
   window.location.replace('/index.html');
 });
 
-/* Sync state (real-time mute/ban/verify/role) */
+/* Request unban (visual only) */
+document.getElementById('requestUnbanBtn')?.addEventListener('click', () => {
+  toast('Your request has been sent to admin', 'ok');
+});
+
+/* ============ SYNC STATE ============ */
 async function syncState() {
   try {
     const data = await api('/api/users/me');
     const fresh = data.user;
 
+    // BANNED → immediate ban screen
     if (fresh.banned) {
-      toast('You have been banned', 'bad');
-      setTimeout(() => {
-        localStorage.clear();
-        window.location.replace('/index.html');
-      }, 1500);
+      showBanned();
       return;
     }
 
+    // Muted changed
     if (fresh.muted !== me.muted) {
       me.muted = fresh.muted;
+      updateChatLock();
       if (fresh.muted) toast('You have been muted', 'bad');
       else toast('You have been unmuted', 'ok');
+    }
+
+    // Chat closed state (in case pollMessages hasn't run yet)
+    if (fresh.chat_open !== undefined && fresh.chat_open !== chatOpen) {
+      chatOpen = fresh.chat_open;
       updateChatLock();
     }
 
+    // Role / verified changed
     if (fresh.role !== me.role || fresh.verified !== me.verified) {
       const wasAdmin = me.isAdmin;
       me.role = fresh.role;
@@ -828,6 +894,7 @@ async function syncState() {
       await pollMessages();
     }
 
+    // Name / picture changed
     if (fresh.display_name !== me.display_name || fresh.picture !== me.picture) {
       me.display_name = fresh.display_name;
       me.picture = fresh.picture;
@@ -836,23 +903,19 @@ async function syncState() {
 
     me = { ...me, ...fresh };
     localStorage.setItem('majlis_user', JSON.stringify(me));
-  } catch (e) {}
-}
-
-function updateChatLock() {
-  if (me.muted) {
-    input.disabled = true;
-    sendBtn.disabled = true;
-    input.placeholder = 'You are muted';
-  } else {
-    input.disabled = false;
-    sendBtn.disabled = false;
-    input.placeholder = 'Write a message...';
+  } catch (e) {
+    if (e.message !== 'Banned') console.error('sync error:', e.message);
   }
 }
 
 /* INIT */
 async function init() {
+  // Check if already banned
+  if (me.banned) {
+    showBanned();
+    return;
+  }
+
   if (adminPanelBtn && (me.isAdmin === true || me.role === 'admin' || me.role === 'owner')) {
     adminPanelBtn.classList.remove('hidden');
     adminPanelBtn.addEventListener('click', () => { window.location.href = '/admin'; });
@@ -865,7 +928,7 @@ async function init() {
 
   setInterval(pollMessages, 3000);
   setInterval(pollOnline, 5000);
-  setInterval(syncState, 8000);
+  setInterval(syncState, 5000); // ⭐ 5 ثواني للبان الفوري
 }
 
 document.addEventListener('visibilitychange', () => {
