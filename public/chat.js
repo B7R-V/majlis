@@ -213,11 +213,19 @@ async function sendMessage() {
   }
 }
 
+/* Form: prevent default (الزرار type=button، لكن كمان لمنع أي reload) */
 composer?.addEventListener('submit', (e) => {
   e.preventDefault();
   sendMessage();
 });
 
+/* Send button (الزرار الرئيسي) */
+sendBtn?.addEventListener('click', (e) => {
+  e.preventDefault();
+  sendMessage();
+});
+
+/* Enter to send */
 input?.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
