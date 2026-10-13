@@ -274,4 +274,4 @@ select.field { cursor: pointer; }
   .user-card { flex-wrap: wrap; }
   .user-actions { width: 100%; justify-content: flex-end; }
   .user-action { font-size: .7rem; padding: .4rem .6rem; }
-}
+  }
