@@ -31,6 +31,7 @@ const sidebar = $('#sidebar');
 const sidebarBackdrop = $('#sidebarBackdrop');
 const menuBtn = $('#menuBtn');
 const sidebarClose = $('#sidebarClose');
+const adminPanelBtn = $('#adminPanelBtn');
 
 let lastTimestamp = 0;
 let messageMap = new Map();
@@ -508,8 +509,16 @@ document.getElementById('logoutBtn')?.addEventListener('click', () => {
   window.location.replace('/index.html');
 });
 
-/* Init */
+/* ============ INIT ============ */
 async function init() {
+  /* Admin Panel button */
+  if (adminPanelBtn && (me.isAdmin === true || me.role === 'admin' || me.role === 'owner')) {
+    adminPanelBtn.classList.remove('hidden');
+    adminPanelBtn.addEventListener('click', () => {
+      window.location.href = '/admin';
+    });
+  }
+
   renderSidebarUser();
   await pollMessages();
   await pollOnline();
