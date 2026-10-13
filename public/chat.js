@@ -1,7 +1,10 @@
 const $ = (s, el = document) => el.querySelector(s);
 
 const token = localStorage.getItem('majlis_token');
-if (!token) window.location.href = '/';
+if (!token) {
+  window.location.replace('/index.html');
+  throw new Error('No token');
+}
 
 let me = null;
 try {
@@ -14,7 +17,8 @@ try {
 
 if (!me) {
   localStorage.clear();
-  window.location.href = '/';
+  window.location.replace('/index.html');
+  throw new Error('No user');
 }
 
 const messagesEl = $('#messages');
@@ -40,7 +44,7 @@ const api = (path, opts = {}) =>
     const data = await r.json().catch(() => ({}));
     if (r.status === 401) {
       localStorage.clear();
-      window.location.href = '/';
+      window.location.replace('/index.html');
       throw new Error('Session expired');
     }
     if (!r.ok || !data.ok) throw new Error(data.error || 'Error');
@@ -482,7 +486,7 @@ document.getElementById('myProfileBtn')?.addEventListener('click', () => openPro
 document.getElementById('logoutBtn')?.addEventListener('click', () => {
   localStorage.removeItem('majlis_token');
   localStorage.removeItem('majlis_user');
-  window.location.href = '/';
+  window.location.replace('/index.html');
 });
 
 /* Init */
