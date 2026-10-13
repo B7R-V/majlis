@@ -1,0 +1,15 @@
+{
+  "cleanUrls": true,
+  "rewrites": [
+    { "source": "/api/auth/login", "destination": "/api/index?route=auth/login" },
+    { "source": "/api/auth/google-start", "destination": "/api/index?route=auth/google-start" },
+    { "source": "/api/auth/google-callback", "destination": "/api/index?route=auth/google-callback" },
+    { "source": "/api/messages", "destination": "/api/index?route=messages" },
+    { "source": "/api/users", "destination": "/api/index?route=users" },
+    { "source": "/api/users/me", "destination": "/api/index?route=users/me" },
+    { "source": "/api/admin/users", "destination": "/api/index?route=admin/users" },
+    { "source": "/api/admin/messages", "destination": "/api/index?route=admin/messages" },
+    { "source": "/api/admin/action", "destination": "/api/index?route=admin/action" },
+    { "source": "/((?!api/).*)", "destination": "/public/$1" }
+  ]
+}
