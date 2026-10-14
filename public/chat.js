@@ -110,8 +110,23 @@ function escapeHTML(s) {
 }
 function escapeAttr(s) { return String(s ?? '').replace(/['"\\]/g, ''); }
 
+/* Detect video URLs */
+function isVideoMedia(url) {
+  if (!url) return false;
+  if (url.startsWith('data:video/')) return true;
+  return /\.(mp4|webm|mov|ogv)(\?|#|$)/i.test(url);
+}
+
+/* Avatar with video support */
 function avatarHTML(picture, name, cls = 'avatar') {
-  if (picture) return `<div class="${cls}" style="background-image:url('${escapeAttr(picture)}')"></div>`;
+  if (picture) {
+    if (isVideoMedia(picture)) {
+      return `<div class="${cls}" style="background:#000;">
+        <video src="${escapeAttr(picture)}" autoplay loop muted playsinline></video>
+      </div>`;
+    }
+    return `<div class="${cls}" style="background-image:url('${escapeAttr(picture)}')"></div>`;
+  }
   const initial = (name || '?').toString().trim().charAt(0).toUpperCase() || '?';
   return `<div class="${cls}">${escapeHTML(initial)}</div>`;
 }
@@ -124,7 +139,7 @@ function isAtBottom() {
   return messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 120;
 }
 
-/* Banned screen */
+/* Banned */
 function showBanned() {
   closeSidebar();
   ['chatView', 'profileView', 'editView'].forEach(id => {
@@ -133,7 +148,7 @@ function showBanned() {
   document.getElementById('bannedView')?.classList.remove('hidden');
 }
 
-/* ============ BADGES ============ */
+/* BADGES */
 const BADGE_SVG = {
   owner: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z"/></svg>',
   admin: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>',
@@ -142,13 +157,7 @@ const BADGE_SVG = {
   banned: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M4.93 4.93l14.14 14.14"/></svg>',
 };
 
-const BADGE_TIP = {
-  owner: 'Owner',
-  admin: 'Admin',
-  verified: 'Verified',
-  muted: 'Muted',
-  banned: 'Banned',
-};
+const BADGE_TIP = { owner: 'Owner', admin: 'Admin', verified: 'Verified', muted: 'Muted', banned: 'Banned' };
 
 function badgesFor(u) {
   if (!u) return '';
@@ -166,16 +175,13 @@ function attachBadgeClick(scope) {
     b.addEventListener('click', (e) => {
       e.stopPropagation();
       b.classList.add('tip-open');
-      document.querySelectorAll('.badge.tip-open').forEach(x => {
-        if (x !== b) x.classList.remove('tip-open');
-      });
+      document.querySelectorAll('.badge.tip-open').forEach(x => { if (x !== b) x.classList.remove('tip-open'); });
       clearTimeout(b._tipTimer);
       b._tipTimer = setTimeout(() => b.classList.remove('tip-open'), 1800);
     });
   });
 }
 
-/* View switcher */
 function showView(name) {
   const map = { chat: 'chatView', profile: 'profileView', edit: 'editView' };
   Object.entries(map).forEach(([k, id]) => {
@@ -207,17 +213,11 @@ function renderSidebarUser() {
 
 /* Chat lock */
 function updateChatLock() {
-  if (!chatOpen && !me.isAdmin) {
-    chatClosedBanner?.classList.remove('hidden');
-  } else {
-    chatClosedBanner?.classList.add('hidden');
-  }
+  if (!chatOpen && !me.isAdmin) chatClosedBanner?.classList.remove('hidden');
+  else chatClosedBanner?.classList.add('hidden');
 
-  if (me.muted) {
-    mutedBanner?.classList.remove('hidden');
-  } else {
-    mutedBanner?.classList.add('hidden');
-  }
+  if (me.muted) mutedBanner?.classList.remove('hidden');
+  else mutedBanner?.classList.add('hidden');
 
   if ((!chatOpen && !me.isAdmin) || me.muted) {
     input.disabled = true;
@@ -325,7 +325,7 @@ function attachSwipe(bodyEl, m) {
   });
 }
 
-/* ============ Render message ============ */
+/* Render message */
 function renderMessage(m) {
   if (messageMap.has(m.id)) return;
   const isOwn = me && m.user_id === me.id;
@@ -351,7 +351,6 @@ function renderMessage(m) {
     contentHTML = escapeHTML(m.content || '').replace(/\n/g, '<br>');
   }
 
-  // Sender name + badges
   const senderName = isOwn ? 'You' : (m.display_name || m.username || 'User');
   const senderBadges = isOwn ? badgesFor(me) : badgesFor({
     role: m.role || 'user',
@@ -372,7 +371,9 @@ function renderMessage(m) {
     ? ''
     : `<div class="msg-avatar" data-user="${escapeAttr(m.user_id)}">${
         m.picture
-          ? `<div style="width:100%;height:100%;background-image:url('${escapeAttr(m.picture)}');background-size:cover;background-position:center;border-radius:50%;"></div>`
+          ? (isVideoMedia(m.picture)
+              ? `<video src="${escapeAttr(m.picture)}" autoplay loop muted playsinline></video>`
+              : `<div style="width:100%;height:100%;background-image:url('${escapeAttr(m.picture)}');background-size:cover;background-position:center;border-radius:50%;"></div>`)
           : escapeHTML((m.display_name || m.username || '?').charAt(0).toUpperCase())
       }</div>`;
 
@@ -393,23 +394,17 @@ function renderMessage(m) {
     </div>
   `;
 
-  // Avatar click → profile
   el.querySelector('.msg-avatar')?.addEventListener('click', () => openProfile(m.user_id));
-
-  // Author click → profile
   el.querySelector('.msg-author')?.addEventListener('click', (e) => {
     if (e.target.closest('.badge')) return;
     openProfile(m.user_id);
   });
-
-  // Reply preview click → jump to message
   el.querySelector('.msg-reply-preview')?.addEventListener('click', (e) => {
     e.stopPropagation();
     const jumpId = e.currentTarget.dataset.jump;
     scrollToMsg(jumpId);
   });
 
-  // Double click → reply
   if (!isDeleted) {
     el.querySelector('.msg-bubble')?.addEventListener('dblclick', () => setReply(m));
   }
@@ -532,7 +527,7 @@ input?.addEventListener('input', () => {
   input.style.height = Math.min(input.scrollHeight, 120) + 'px';
 });
 
-/* ============ PROFILE ============ */
+/* PROFILE */
 async function openProfile(userId) {
   try {
     const data = await api('/api/users?id=' + encodeURIComponent(userId));
@@ -542,7 +537,12 @@ async function openProfile(userId) {
     const joined = new Date(u.created_at).toLocaleDateString('en-GB', { year: 'numeric', month: 'short' });
     const roleText = u.role === 'owner' ? 'Owner' : u.role === 'admin' ? 'Admin' : 'Member';
     const roleClass = u.role === 'owner' ? 'owner' : u.role === 'admin' ? 'admin' : 'member';
-    const coverStyle = u.cover ? `background-image:url('${escapeAttr(u.cover)}');` : '';
+
+    const coverIsVideo = isVideoMedia(u.cover);
+    const coverStyle = (!coverIsVideo && u.cover) ? `background-image:url('${escapeAttr(u.cover)}');` : '';
+    const coverVideoHTML = coverIsVideo
+      ? `<video src="${escapeAttr(u.cover)}" autoplay loop muted playsinline></video>`
+      : '';
 
     let actionsHTML = '';
     if (isMe) {
@@ -565,7 +565,7 @@ async function openProfile(userId) {
       </div>
 
       <div class="profile-hero">
-        <div class="profile-cover" style="${coverStyle}"></div>
+        <div class="profile-cover" style="${coverStyle}">${coverVideoHTML}</div>
         <div class="profile-body">
           <div class="profile-head">
             ${avatarHTML(u.picture, u.display_name || u.username, 'avatar avatar-xl')}
@@ -609,7 +609,7 @@ async function openProfile(userId) {
   }
 }
 
-/* Image helper */
+/* File helpers */
 function fileToDataURL(file, maxSize = 400, quality = 0.8) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -637,6 +637,15 @@ function fileToDataURL(file, maxSize = 400, quality = 0.8) {
   });
 }
 
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => resolve(e.target.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
 /* EDIT PROFILE */
 async function openEdit() {
   try {
@@ -647,6 +656,8 @@ async function openEdit() {
     const DAY = 24 * 60 * 60 * 1000;
     const userCdDays = Math.ceil(Math.max(0, 7 * DAY - (now - (u.username_changed_at || 0))) / DAY);
     const nameCdDays = Math.ceil(Math.max(0, 3 * DAY - (now - (u.name_changed_at || 0))) / DAY);
+
+    const isOwner = u.role === 'owner';
 
     const presetURLs = [
       'https://api.dicebear.com/7.x/avataaars/svg?seed=B7R',
@@ -693,23 +704,23 @@ async function openEdit() {
         </div>
 
         <div>
-          <label class="field-label">Avatar</label>
+          <label class="field-label">Avatar ${isOwner ? '<span class="field-note">Owner: video/GIF allowed</span>' : ''}</label>
           <input type="hidden" id="editPicture" value="${escapeAttr(u.picture || '')}" />
           <label class="upload-btn">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
-            Upload from device
-            <input type="file" id="avatarFile" accept="image/*" style="display:none" />
+            ${isOwner ? 'Upload image / GIF / video' : 'Upload image'}
+            <input type="file" id="avatarFile" accept="${isOwner ? 'image/*,video/*' : 'image/*'}" style="display:none" />
           </label>
           <div class="avatar-choices" id="avatarPresets"></div>
         </div>
 
         <div>
-          <label class="field-label">Cover Image</label>
+          <label class="field-label">Cover ${isOwner ? '<span class="field-note">Owner: video/GIF allowed</span>' : ''}</label>
           <input type="hidden" id="editCover" value="${escapeAttr(u.cover || '')}" />
           <label class="upload-btn">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
-            Upload cover
-            <input type="file" id="coverFile" accept="image/*" style="display:none" />
+            ${isOwner ? 'Upload cover (image / GIF / video)' : 'Upload cover'}
+            <input type="file" id="coverFile" accept="${isOwner ? 'image/*,video/*' : 'image/*'}" style="display:none" />
           </label>
         </div>
 
@@ -738,9 +749,15 @@ async function openEdit() {
     function updatePreview() {
       const name = box.querySelector('#editName').value.trim() || 'User';
       const pic = picInput.value.trim();
+      pvAv.innerHTML = '';
       if (pic) {
-        pvAv.style.backgroundImage = `url('${pic.replace(/'/g, '')}')`;
-        pvAv.textContent = '';
+        if (isVideoMedia(pic)) {
+          pvAv.style.backgroundImage = '';
+          pvAv.innerHTML = `<video src="${escapeAttr(pic)}" autoplay loop muted playsinline style="width:100%;height:100%;object-fit:cover;border-radius:50%;"></video>`;
+        } else {
+          pvAv.style.backgroundImage = `url('${pic.replace(/'/g, '')}')`;
+          pvAv.textContent = '';
+        }
       } else {
         pvAv.style.backgroundImage = '';
         pvAv.textContent = name.charAt(0).toUpperCase();
@@ -786,25 +803,68 @@ async function openEdit() {
     box.querySelector('#avatarFile').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
+      const isVideo = file.type.startsWith('video/');
+      const isGif = file.type === 'image/gif';
+
+      if ((isVideo || isGif) && !isOwner) {
+        toast('Only owner can upload animated media', 'bad');
+        return;
+      }
+      if (isVideo && file.size > 2000000) {
+        toast('Video too large (max 2MB)', 'bad');
+        return;
+      }
+      if (isGif && file.size > 2000000) {
+        toast('GIF too large (max 2MB)', 'bad');
+        return;
+      }
+
       try {
         toast('Processing...', '');
-        const dataURL = await fileToDataURL(file, 300, 0.8);
-        picInput.value = dataURL;
-        updatePreview();
-        renderPresets();
+        if (isVideo || isGif) {
+          const base64 = await fileToBase64(file);
+          picInput.value = base64;
+          updatePreview();
+        } else {
+          const dataURL = await fileToDataURL(file, 300, 0.8);
+          picInput.value = dataURL;
+          updatePreview();
+          renderPresets();
+        }
         toast('Ready — press Save', 'ok');
-      } catch (err) { toast('Failed to load image', 'bad'); }
+      } catch (err) { toast('Failed to load file', 'bad'); }
     });
 
     box.querySelector('#coverFile').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
+      const isVideo = file.type.startsWith('video/');
+      const isGif = file.type === 'image/gif';
+
+      if ((isVideo || isGif) && !isOwner) {
+        toast('Only owner can upload animated media', 'bad');
+        return;
+      }
+      if (isVideo && file.size > 4000000) {
+        toast('Video too large (max 4MB)', 'bad');
+        return;
+      }
+      if (isGif && file.size > 4000000) {
+        toast('GIF too large (max 4MB)', 'bad');
+        return;
+      }
+
       try {
         toast('Processing...', '');
-        const dataURL = await fileToDataURL(file, 800, 0.75);
-        coverInput.value = dataURL;
+        if (isVideo || isGif) {
+          const base64 = await fileToBase64(file);
+          coverInput.value = base64;
+        } else {
+          const dataURL = await fileToDataURL(file, 800, 0.75);
+          coverInput.value = dataURL;
+        }
         toast('Ready — press Save', 'ok');
-      } catch (err) { toast('Failed to load image', 'bad'); }
+      } catch (err) { toast('Failed to load file', 'bad'); }
     });
 
     box.querySelector('#backFromEdit').addEventListener('click', () => showView('chat'));
@@ -855,7 +915,7 @@ document.getElementById('logoutBtn')?.addEventListener('click', () => {
   window.location.replace('/index.html');
 });
 
-/* Request unban (visual) */
+/* Request unban */
 document.getElementById('requestUnbanBtn')?.addEventListener('click', () => {
   toast('Your request has been sent to admin', 'ok');
 });
