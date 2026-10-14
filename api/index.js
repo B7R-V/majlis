@@ -187,7 +187,6 @@ async function handleMessages(req, res) {
         args: [Date.now(), user.sub],
       });
 
-      // Non-admins: hide messages deleted by admin
       const adminFilter = isAdmin ? '' : "AND (m.deleted_by IS NULL OR m.deleted_by != 'admin')";
 
       let sql, args;
@@ -212,7 +211,6 @@ async function handleMessages(req, res) {
       const result = await db.execute({ sql, args });
       const messages = result.rows.map(row => {
         const deletedBy = row.deleted_by || '';
-        // For user-deleted: send null content. For admin-deleted: keep (only admins see these).
         const content = (row.is_deleted && deletedBy === 'user') ? null : row.content;
         return {
           id: row.id, user_id: row.user_id,
@@ -304,8 +302,6 @@ async function handleMessages(req, res) {
       const isOwner = msg.rows[0].user_id === user.sub;
       if (!isOwner && !user.isAdmin) return res.status(403).json({ ok: false, error: 'Forbidden' });
 
-      // If admin deletes someone else's message → deleted_by = 'admin' (hidden from users, kept for admins)
-      // If user deletes own message → deleted_by = 'user' (placeholder shown)
       const deletedBy = (user.isAdmin && !isOwner) ? 'admin' : 'user';
 
       await db.execute({
@@ -405,11 +401,12 @@ async function handleMe(req, res) {
 
     try {
       const me = await db.execute({
-        sql: 'SELECT username, display_name, username_changed_at, name_changed_at FROM users WHERE id = ?',
+        sql: 'SELECT username, display_name, username_changed_at, name_changed_at, role FROM users WHERE id = ?',
         args: [user.sub],
       });
       if (!me.rows.length) return res.status(404).json({ ok: false, error: 'Not found' });
       const current = me.rows[0];
+      const isOwner = current.role === 'owner';
 
       const sets = [];
       const args = [];
@@ -442,14 +439,42 @@ async function handleMe(req, res) {
         }
       }
 
+      // Picture — owner can use video/gif, others only images
       if (typeof picture === 'string') {
-        if (picture.length > 200000) return res.status(400).json({ ok: false, error: 'Picture too large' });
-        sets.push('picture = ?'); args.push(picture);
+        const isVideo = picture.startsWith('data:video/') || /\.(mp4|webm|mov|ogv)(\?|#|$)/i.test(picture);
+        const isGif = picture.startsWith('data:image/gif') || /\.gif(\?|#|$)/i.test(picture);
+
+        if ((isVideo || isGif) && !isOwner) {
+          return res.status(403).json({ ok: false, error: 'Only owner can use animated avatars' });
+        }
+
+        const maxSize = isVideo ? 2000000 : (isGif ? 2000000 : 400000);
+        if (picture.length > maxSize) {
+          return res.status(400).json({ ok: false, error: `File too large (max ${Math.round(maxSize / 1000)}KB)` });
+        }
+
+        sets.push('picture = ?');
+        args.push(picture);
       }
+
+      // Cover — same rules
       if (typeof cover === 'string') {
-        if (cover.length > 500000) return res.status(400).json({ ok: false, error: 'Cover too large' });
-        sets.push('cover = ?'); args.push(cover);
+        const isVideo = cover.startsWith('data:video/') || /\.(mp4|webm|mov|ogv)(\?|#|$)/i.test(cover);
+        const isGif = cover.startsWith('data:image/gif') || /\.gif(\?|#|$)/i.test(cover);
+
+        if ((isVideo || isGif) && !isOwner) {
+          return res.status(403).json({ ok: false, error: 'Only owner can use animated covers' });
+        }
+
+        const maxSize = isVideo ? 4000000 : (isGif ? 4000000 : 800000);
+        if (cover.length > maxSize) {
+          return res.status(400).json({ ok: false, error: `File too large (max ${Math.round(maxSize / 1000)}KB)` });
+        }
+
+        sets.push('cover = ?');
+        args.push(cover);
       }
+
       if (typeof bio === 'string') {
         sets.push('bio = ?'); args.push(bio.slice(0, 300));
       }
@@ -465,7 +490,7 @@ async function handleMe(req, res) {
   return res.status(405).json({ ok: false, error: 'Method not allowed' });
 }
 
-/* ============ ADMIN: USERS ============ */
+/* ============ ADMIN ============ */
 async function handleAdminUsers(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'Method not allowed' });
   const admin = requireAdmin(req, res);
@@ -512,7 +537,6 @@ async function handleAdminUsers(req, res) {
   } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
 }
 
-/* ============ ADMIN: MESSAGES ============ */
 async function handleAdminMessages(req, res) {
   const admin = requireAdmin(req, res);
   if (!admin) return;
@@ -558,7 +582,6 @@ async function handleAdminMessages(req, res) {
   return res.status(405).json({ ok: false, error: 'Method not allowed' });
 }
 
-/* ============ ADMIN: ACTION ============ */
 async function handleAdminAction(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
   const admin = requireAdmin(req, res);
@@ -620,4 +643,4 @@ export default async function handler(req, res) {
   if (route === 'admin/action') return handleAdminAction(req, res);
 
   return res.status(404).json({ ok: false, error: 'Route not found: ' + route });
-                                 }
+  }
