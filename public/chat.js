@@ -91,7 +91,7 @@ document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
   });
 });
 
-/* Sidebar open/close */
+/* Sidebar */
 function openSidebar() {
   sidebar.classList.add('open');
   sidebarBackdrop.classList.add('show');
@@ -124,7 +124,7 @@ function isAtBottom() {
   return messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 120;
 }
 
-/* ============ BANNED SCREEN ============ */
+/* Banned screen */
 function showBanned() {
   closeSidebar();
   ['chatView', 'profileView', 'editView'].forEach(id => {
@@ -133,7 +133,7 @@ function showBanned() {
   document.getElementById('bannedView')?.classList.remove('hidden');
 }
 
-/* ============ BADGES (موجودة في كل مكان) ============ */
+/* ============ BADGES ============ */
 const BADGE_SVG = {
   owner: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z"/></svg>',
   admin: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>',
@@ -188,7 +188,7 @@ function showView(name) {
   closeSidebar();
 }
 
-/* Sidebar user — الشارات هنا ✅ */
+/* Sidebar user */
 function renderSidebarUser() {
   const box = document.getElementById('sidebarUser');
   if (!box || !me) return;
@@ -205,7 +205,7 @@ function renderSidebarUser() {
   box.onclick = () => openProfile(me.id);
 }
 
-/* ============ Chat Lock ============ */
+/* Chat lock */
 function updateChatLock() {
   if (!chatOpen && !me.isAdmin) {
     chatClosedBanner?.classList.remove('hidden');
@@ -325,7 +325,7 @@ function attachSwipe(bodyEl, m) {
   });
 }
 
-/* ============ Render Message — الشارات هنا كمان ✅ ============ */
+/* ============ Render message ============ */
 function renderMessage(m) {
   if (messageMap.has(m.id)) return;
   const isOwn = me && m.user_id === me.id;
@@ -351,7 +351,7 @@ function renderMessage(m) {
     contentHTML = escapeHTML(m.content || '').replace(/\n/g, '<br>');
   }
 
-  // اسم المرسل + الشارات — يظهر في كل رسالة (حتى رسايلك)
+  // Sender name + badges
   const senderName = isOwn ? 'You' : (m.display_name || m.username || 'User');
   const senderBadges = isOwn ? badgesFor(me) : badgesFor({
     role: m.role || 'user',
@@ -367,7 +367,17 @@ function renderMessage(m) {
     </div>
   `;
 
+  // Avatar — only for others
+  const msgAvatar = isOwn
+    ? ''
+    : `<div class="msg-avatar" data-user="${escapeAttr(m.user_id)}">${
+        m.picture
+          ? `<div style="width:100%;height:100%;background-image:url('${escapeAttr(m.picture)}');background-size:cover;background-position:center;border-radius:50%;"></div>`
+          : escapeHTML((m.display_name || m.username || '?').charAt(0).toUpperCase())
+      }</div>`;
+
   el.innerHTML = `
+    ${msgAvatar}
     <div class="msg-body">
       <div class="msg-swipe-icon">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
@@ -383,17 +393,23 @@ function renderMessage(m) {
     </div>
   `;
 
+  // Avatar click → profile
+  el.querySelector('.msg-avatar')?.addEventListener('click', () => openProfile(m.user_id));
+
+  // Author click → profile
   el.querySelector('.msg-author')?.addEventListener('click', (e) => {
     if (e.target.closest('.badge')) return;
     openProfile(m.user_id);
   });
 
+  // Reply preview click → jump to message
   el.querySelector('.msg-reply-preview')?.addEventListener('click', (e) => {
     e.stopPropagation();
     const jumpId = e.currentTarget.dataset.jump;
     scrollToMsg(jumpId);
   });
 
+  // Double click → reply
   if (!isDeleted) {
     el.querySelector('.msg-bubble')?.addEventListener('dblclick', () => setReply(m));
   }
@@ -441,7 +457,7 @@ async function pollMessages() {
   }
 }
 
-/* Poll online — الشارات هنا ✅ */
+/* Poll online */
 async function pollOnline() {
   try {
     const data = await api('/api/users?online=1');
@@ -516,7 +532,7 @@ input?.addEventListener('input', () => {
   input.style.height = Math.min(input.scrollHeight, 120) + 'px';
 });
 
-/* ============ PROFILE — الشارات هنا ✅ / بدون دليل الشارات ============ */
+/* ============ PROFILE ============ */
 async function openProfile(userId) {
   try {
     const data = await api('/api/users?id=' + encodeURIComponent(userId));
@@ -839,7 +855,7 @@ document.getElementById('logoutBtn')?.addEventListener('click', () => {
   window.location.replace('/index.html');
 });
 
-/* Request unban */
+/* Request unban (visual) */
 document.getElementById('requestUnbanBtn')?.addEventListener('click', () => {
   toast('Your request has been sent to admin', 'ok');
 });
