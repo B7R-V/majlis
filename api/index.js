@@ -41,8 +41,8 @@ async function handleLogin(req, res) {
     } else {
       await db.execute({
         sql: `INSERT INTO users (id, email, username, display_name, picture, bio, role, verified, banned, muted, created_at, last_seen, username_changed_at, name_changed_at)
-              VALUES (?, ?, ?, ?, '', 'Admin', ?, 1, 0, 0, ?, ?, ?, ?)`,
-        args: [userId, account.email, username, username, role, now, now, now, now],
+              VALUES (?, ?, ?, ?, '', 'Admin', ?, 1, 0, 0, ?, ?, 0, 0)`,
+        args: [userId, account.email, username, username, role, now, now],
       });
     }
   } catch (e) {
@@ -133,8 +133,8 @@ async function handleGoogleCallback(req, res) {
       const verified = adminMatch ? 1 : 0;
       await db.execute({
         sql: `INSERT INTO users (id, google_id, email, username, display_name, picture, bio, role, verified, banned, muted, created_at, last_seen, username_changed_at, name_changed_at)
-              VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, 0, 0, ?, ?, ?, ?)`,
-        args: [id, sub, email, username, name || username, picture || '', role, verified, now, now, now, now],
+              VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, 0, 0, ?, ?, 0, 0)`,
+        args: [id, sub, email, username, name || username, picture || '', role, verified, now, now],
       });
       user = {
         id, google_id: sub, email, username, display_name: name || username,
@@ -411,14 +411,20 @@ async function handleMe(req, res) {
       const sets = [];
       const args = [];
 
-      if (typeof username === 'string' && username.trim() && username.trim().toLowerCase() !== current.username) {
+      /* ⭐ FIXED: compare lowercase to lowercase */
+      if (typeof username === 'string' && username.trim() && username.trim().toLowerCase() !== String(current.username).toLowerCase()) {
         const clean = username.trim().toLowerCase().replace(/\s+/g, '');
         if (!/^[a-z0-9_]{3,8}$/.test(clean)) return res.status(400).json({ ok: false, error: 'Username: 3-8 chars, a-z 0-9 _' });
-        const sinceChange = now - Number(current.username_changed_at || 0);
-        if (sinceChange < 7 * DAY) {
-          const days = Math.ceil((7 * DAY - sinceChange) / DAY);
-          return res.status(400).json({ ok: false, error: `Username locked ${days} day(s)` });
+
+        /* Owner bypasses cooldown */
+        if (!isOwner) {
+          const sinceChange = now - Number(current.username_changed_at || 0);
+          if (sinceChange < 7 * DAY) {
+            const days = Math.ceil((7 * DAY - sinceChange) / DAY);
+            return res.status(400).json({ ok: false, error: `Username locked ${days} day(s)` });
+          }
         }
+
         const taken = await db.execute({
           sql: 'SELECT id FROM users WHERE username = ? AND id != ?', args: [clean, user.sub],
         });
@@ -428,18 +434,21 @@ async function handleMe(req, res) {
 
       if (typeof display_name === 'string' && display_name.trim()) {
         const cleanName = display_name.trim().slice(0, 30);
-        const oldName = current.display_name || '';
+        const oldName = (current.display_name || '').trim();
         if (cleanName !== oldName) {
-          const sinceChange = now - Number(current.name_changed_at || 0);
-          if (sinceChange < 3 * DAY) {
-            const days = Math.ceil((3 * DAY - sinceChange) / DAY);
-            return res.status(400).json({ ok: false, error: `Name locked ${days} day(s)` });
+          /* Owner bypasses cooldown */
+          if (!isOwner) {
+            const sinceChange = now - Number(current.name_changed_at || 0);
+            if (sinceChange < 3 * DAY) {
+              const days = Math.ceil((3 * DAY - sinceChange) / DAY);
+              return res.status(400).json({ ok: false, error: `Name locked ${days} day(s)` });
+            }
           }
           sets.push('display_name = ?', 'name_changed_at = ?'); args.push(cleanName, now);
         }
       }
 
-      // Picture — owner can use video/gif, others only images
+      /* Picture */
       if (typeof picture === 'string') {
         const isVideo = picture.startsWith('data:video/') || /\.(mp4|webm|mov|ogv)(\?|#|$)/i.test(picture);
         const isGif = picture.startsWith('data:image/gif') || /\.gif(\?|#|$)/i.test(picture);
@@ -457,7 +466,7 @@ async function handleMe(req, res) {
         args.push(picture);
       }
 
-      // Cover — same rules
+      /* Cover */
       if (typeof cover === 'string') {
         const isVideo = cover.startsWith('data:video/') || /\.(mp4|webm|mov|ogv)(\?|#|$)/i.test(cover);
         const isGif = cover.startsWith('data:image/gif') || /\.gif(\?|#|$)/i.test(cover);
@@ -490,7 +499,7 @@ async function handleMe(req, res) {
   return res.status(405).json({ ok: false, error: 'Method not allowed' });
 }
 
-/* ============ ADMIN ============ */
+/* ============ ADMIN: USERS ============ */
 async function handleAdminUsers(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'Method not allowed' });
   const admin = requireAdmin(req, res);
@@ -537,6 +546,7 @@ async function handleAdminUsers(req, res) {
   } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
 }
 
+/* ============ ADMIN: MESSAGES ============ */
 async function handleAdminMessages(req, res) {
   const admin = requireAdmin(req, res);
   if (!admin) return;
@@ -582,6 +592,7 @@ async function handleAdminMessages(req, res) {
   return res.status(405).json({ ok: false, error: 'Method not allowed' });
 }
 
+/* ============ ADMIN: ACTION ============ */
 async function handleAdminAction(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
   const admin = requireAdmin(req, res);
@@ -643,4 +654,4 @@ export default async function handler(req, res) {
   if (route === 'admin/action') return handleAdminAction(req, res);
 
   return res.status(404).json({ ok: false, error: 'Route not found: ' + route });
-  }
+    }
