@@ -45,7 +45,9 @@ let lastOnlineIds = '';
 let replyTarget = null;
 let chatOpen = true;
 let ablyClient = null;
-let ablyChannel = null;
+let chatChannel = null;
+let settingsChannel = null;
+let userChannel = null;
 let ablyConnected = false;
 
 const api = (path, opts = {}) =>
@@ -416,14 +418,9 @@ function renderMessage(m) {
   messageMap.set(m.id, m);
 }
 
-/* ⭐ ABLY: Real-time messages */
+/* ⭐ ABLY: Real-time */
 async function initAbly() {
   try {
-    // Get token from server
-    const data = await api('/api/ably-token');
-    if (!data.tokenRequest) throw new Error('No token');
-
-    // Load Ably client
     ablyClient = new Ably.Realtime({
       authCallback: async (tokenParams, callback) => {
         try {
@@ -436,10 +433,9 @@ async function initAbly() {
       clientId: me.id,
     });
 
-    ablyChannel = ablyClient.channels.get('majlis-chat');
-
-    // Subscribe to new messages
-    await ablyChannel.subscribe('new-message', (msg) => {
+    // 1. Chat channel (messages)
+    chatChannel = ablyClient.channels.get('majlis-chat');
+    await chatChannel.subscribe('new-message', (msg) => {
       try {
         const m = msg.data;
         if (!messageMap.has(m.id)) {
@@ -450,8 +446,72 @@ async function initAbly() {
             requestAnimationFrame(() => { messagesEl.scrollTop = messagesEl.scrollHeight; });
           }
         }
-      } catch (e) {
-        console.error('Ably message parse error:', e);
+      } catch (e) { console.error('Chat msg error:', e); }
+    });
+
+    // 2. Settings channel (chat close/open)
+    settingsChannel = ablyClient.channels.get('majlis-settings');
+    await settingsChannel.subscribe('chat-toggle', (msg) => {
+      const newState = msg.data.chatOpen;
+      if (chatOpen !== newState) {
+        chatOpen = newState;
+        updateChatLock();
+        if (!newState && !me.isAdmin) toast('Chat has been closed', 'bad');
+        else if (newState) toast('Chat is now open', 'ok');
+      }
+    });
+
+    // 3. User channel (mute/ban/verify/role)
+    userChannel = ablyClient.channels.get('user-' + me.id);
+    await userChannel.subscribe('account-update', async (msg) => {
+      const ev = msg.data;
+
+      if (ev.type === 'banned') {
+        if (ev.value) {
+          toast('You have been banned', 'bad');
+          setTimeout(() => showBanned(), 800);
+        } else {
+          toast('You have been unbanned', 'ok');
+          window.location.reload();
+        }
+      }
+
+      if (ev.type === 'muted') {
+        me.muted = ev.value;
+        localStorage.setItem('majlis_user', JSON.stringify(me));
+        updateChatLock();
+        if (ev.value) toast('You have been muted', 'bad');
+        else toast('You have been unmuted', 'ok');
+      }
+
+      if (ev.type === 'verified') {
+        me.verified = ev.value;
+        localStorage.setItem('majlis_user', JSON.stringify(me));
+        renderSidebarUser();
+        if (ev.value) toast('You are now verified ✅', 'ok');
+        else toast('Your verification was removed', 'bad');
+        refreshChat();
+      }
+
+      if (ev.type === 'role') {
+        const wasAdmin = me.isAdmin;
+        me.role = ev.value;
+        me.isAdmin = ev.value === 'admin' || ev.value === 'owner';
+        localStorage.setItem('majlis_user', JSON.stringify(me));
+        renderSidebarUser();
+
+        if (me.isAdmin && !wasAdmin) {
+          adminPanelBtn?.classList.remove('hidden');
+          toast('You are now an admin', 'ok');
+        } else if (!me.isAdmin && wasAdmin) {
+          adminPanelBtn?.classList.add('hidden');
+          toast('Your admin access was removed', 'bad');
+        }
+
+        lastTimestamp = 0;
+        messagesEl.innerHTML = '';
+        messageMap.clear();
+        await pollMessages();
       }
     });
 
@@ -462,7 +522,6 @@ async function initAbly() {
       ablyConnected = false;
       console.warn('⚠️ Ably disconnected');
     });
-
     ablyClient.connection.on('connected', () => {
       ablyConnected = true;
       console.log('✅ Ably reconnected');
@@ -470,11 +529,10 @@ async function initAbly() {
 
   } catch (e) {
     console.error('Ably init error:', e.message);
-    toast('Real-time connection failed', 'bad');
   }
 }
 
-/* Poll messages (kept as fallback, slower now) */
+/* Poll messages (fallback) */
 async function pollMessages() {
   try {
     const url = lastTimestamp > 0 ? `/api/messages?after=${lastTimestamp}` : '/api/messages?limit=50';
@@ -568,11 +626,8 @@ async function sendMessage() {
     renderMessage(data.message);
     requestAnimationFrame(() => { messagesEl.scrollTop = messagesEl.scrollHeight; });
 
-    // ⭐ Publish to Ably for other users
-    if (ablyChannel && ablyConnected) {
-      ablyChannel.publish('new-message', data.message).catch((err) => {
-        console.warn('Ably publish error:', err.message);
-      });
+    if (chatChannel && ablyConnected) {
+      chatChannel.publish('new-message', data.message).catch(() => {});
     }
   } catch (err) {
     toast(err.message, 'bad');
@@ -984,7 +1039,7 @@ document.getElementById('requestUnbanBtn')?.addEventListener('click', () => {
   toast('Your request has been sent to admin', 'ok');
 });
 
-/* Sync state */
+/* Fallback sync (slower now) */
 async function syncState() {
   try {
     const data = await api('/api/users/me');
@@ -995,8 +1050,6 @@ async function syncState() {
     if (fresh.muted !== me.muted) {
       me.muted = fresh.muted;
       updateChatLock();
-      if (fresh.muted) toast('You have been muted', 'bad');
-      else toast('You have been unmuted', 'ok');
     }
 
     if (fresh.role !== me.role || fresh.verified !== me.verified) {
@@ -1004,16 +1057,10 @@ async function syncState() {
       me.role = fresh.role;
       me.verified = fresh.verified;
       me.isAdmin = fresh.role === 'admin' || fresh.role === 'owner';
-
       renderSidebarUser();
 
-      if (me.isAdmin && !wasAdmin) {
-        adminPanelBtn?.classList.remove('hidden');
-        toast('You are now an admin', 'ok');
-      } else if (!me.isAdmin && wasAdmin) {
-        adminPanelBtn?.classList.add('hidden');
-        toast('Your admin access was removed', 'bad');
-      }
+      if (me.isAdmin && !wasAdmin) adminPanelBtn?.classList.remove('hidden');
+      else if (!me.isAdmin && wasAdmin) adminPanelBtn?.classList.add('hidden');
     }
 
     if (fresh.display_name !== me.display_name || fresh.picture !== me.picture) {
@@ -1024,9 +1071,7 @@ async function syncState() {
 
     me = { ...me, ...fresh };
     localStorage.setItem('majlis_user', JSON.stringify(me));
-  } catch (e) {
-    if (e.message !== 'Banned') console.error('sync error:', e.message);
-  }
+  } catch (e) {}
 }
 
 /* INIT */
@@ -1043,13 +1088,11 @@ async function init() {
   await pollMessages();
   await pollOnline();
 
-  // ⭐ Real-time via Ably
   await initAbly();
 
-  // Polling كـ fallback (slower now)
   setInterval(pollMessages, 15000);
   setInterval(pollOnline, 10000);
-  setInterval(syncState, 8000);
+  setInterval(syncState, 30000);
 }
 
 document.addEventListener('visibilitychange', () => {
