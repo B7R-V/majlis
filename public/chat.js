@@ -44,6 +44,9 @@ let messageMap = new Map();
 let lastOnlineIds = '';
 let replyTarget = null;
 let chatOpen = true;
+let ablyClient = null;
+let ablyChannel = null;
+let ablyConnected = false;
 
 const api = (path, opts = {}) =>
   fetch(path, {
@@ -110,14 +113,12 @@ function escapeHTML(s) {
 }
 function escapeAttr(s) { return String(s ?? '').replace(/['"\\]/g, ''); }
 
-/* Detect video URLs */
 function isVideoMedia(url) {
   if (!url) return false;
   if (url.startsWith('data:video/')) return true;
   return /\.(mp4|webm|mov|ogv)(\?|#|$)/i.test(url);
 }
 
-/* Avatar with video support */
 function avatarHTML(picture, name, cls = 'avatar') {
   if (picture) {
     if (isVideoMedia(picture)) {
@@ -366,7 +367,6 @@ function renderMessage(m) {
     </div>
   `;
 
-  // Avatar — only for others
   const msgAvatar = isOwn
     ? ''
     : `<div class="msg-avatar" data-user="${escapeAttr(m.user_id)}">${
@@ -416,7 +416,65 @@ function renderMessage(m) {
   messageMap.set(m.id, m);
 }
 
-/* Poll messages */
+/* ⭐ ABLY: Real-time messages */
+async function initAbly() {
+  try {
+    // Get token from server
+    const data = await api('/api/ably-token');
+    if (!data.tokenRequest) throw new Error('No token');
+
+    // Load Ably client
+    ablyClient = new Ably.Realtime({
+      authCallback: async (tokenParams, callback) => {
+        try {
+          const r = await api('/api/ably-token');
+          callback(null, r.tokenRequest);
+        } catch (err) {
+          callback(err, null);
+        }
+      },
+      clientId: me.id,
+    });
+
+    ablyChannel = ablyClient.channels.get('majlis-chat');
+
+    // Subscribe to new messages
+    await ablyChannel.subscribe('new-message', (msg) => {
+      try {
+        const m = msg.data;
+        if (!messageMap.has(m.id)) {
+          const wasAtBottom = isAtBottom();
+          renderMessage(m);
+          if (m.created_at > lastTimestamp) lastTimestamp = m.created_at;
+          if (wasAtBottom) {
+            requestAnimationFrame(() => { messagesEl.scrollTop = messagesEl.scrollHeight; });
+          }
+        }
+      } catch (e) {
+        console.error('Ably message parse error:', e);
+      }
+    });
+
+    ablyConnected = true;
+    console.log('✅ Ably connected');
+
+    ablyClient.connection.on('disconnected', () => {
+      ablyConnected = false;
+      console.warn('⚠️ Ably disconnected');
+    });
+
+    ablyClient.connection.on('connected', () => {
+      ablyConnected = true;
+      console.log('✅ Ably reconnected');
+    });
+
+  } catch (e) {
+    console.error('Ably init error:', e.message);
+    toast('Real-time connection failed', 'bad');
+  }
+}
+
+/* Poll messages (kept as fallback, slower now) */
 async function pollMessages() {
   try {
     const url = lastTimestamp > 0 ? `/api/messages?after=${lastTimestamp}` : '/api/messages?limit=50';
@@ -509,6 +567,13 @@ async function sendMessage() {
     }
     renderMessage(data.message);
     requestAnimationFrame(() => { messagesEl.scrollTop = messagesEl.scrollHeight; });
+
+    // ⭐ Publish to Ably for other users
+    if (ablyChannel && ablyConnected) {
+      ablyChannel.publish('new-message', data.message).catch((err) => {
+        console.warn('Ably publish error:', err.message);
+      });
+    }
   } catch (err) {
     toast(err.message, 'bad');
   } finally {
@@ -537,7 +602,6 @@ async function openProfile(userId) {
     const joined = new Date(u.created_at).toLocaleDateString('en-GB', { year: 'numeric', month: 'short' });
     const roleText = u.role === 'owner' ? 'Owner' : u.role === 'admin' ? 'Admin' : 'Member';
     const roleClass = u.role === 'owner' ? 'owner' : u.role === 'admin' ? 'admin' : 'member';
-
     const coverIsVideo = isVideoMedia(u.cover);
     const coverStyle = (!coverIsVideo && u.cover) ? `background-image:url('${escapeAttr(u.cover)}');` : '';
     const coverVideoHTML = coverIsVideo
@@ -926,10 +990,7 @@ async function syncState() {
     const data = await api('/api/users/me');
     const fresh = data.user;
 
-    if (fresh.banned) {
-      showBanned();
-      return;
-    }
+    if (fresh.banned) { showBanned(); return; }
 
     if (fresh.muted !== me.muted) {
       me.muted = fresh.muted;
@@ -953,11 +1014,6 @@ async function syncState() {
         adminPanelBtn?.classList.add('hidden');
         toast('Your admin access was removed', 'bad');
       }
-
-      lastTimestamp = 0;
-      messagesEl.innerHTML = '';
-      messageMap.clear();
-      await pollMessages();
     }
 
     if (fresh.display_name !== me.display_name || fresh.picture !== me.picture) {
@@ -975,10 +1031,7 @@ async function syncState() {
 
 /* INIT */
 async function init() {
-  if (me.banned) {
-    showBanned();
-    return;
-  }
+  if (me.banned) { showBanned(); return; }
 
   if (adminPanelBtn && (me.isAdmin === true || me.role === 'admin' || me.role === 'owner')) {
     adminPanelBtn.classList.remove('hidden');
@@ -990,9 +1043,13 @@ async function init() {
   await pollMessages();
   await pollOnline();
 
-  setInterval(pollMessages, 3000);
-  setInterval(pollOnline, 5000);
-  setInterval(syncState, 5000);
+  // ⭐ Real-time via Ably
+  await initAbly();
+
+  // Polling كـ fallback (slower now)
+  setInterval(pollMessages, 15000);
+  setInterval(pollOnline, 10000);
+  setInterval(syncState, 8000);
 }
 
 document.addEventListener('visibilitychange', () => {
