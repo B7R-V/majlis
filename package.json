@@ -5,6 +5,7 @@
   "private": true,
   "dependencies": {
     "@libsql/client": "^0.14.0",
+    "ably": "^2.6.0",
     "google-auth-library": "^9.15.0",
     "jsonwebtoken": "^9.0.2"
   }
