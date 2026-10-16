@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { OAuth2Client } from 'google-auth-library';
 import { db } from '../lib/db.js';
+import { publishUserEvent, publishChatToggle } from '../lib/ably.js';
 import {
   getUser, requireAuth, requireAdmin, parseCookies, loadAdmins, findAdminByEmail,
 } from '../lib/helpers.js';
@@ -411,12 +412,10 @@ async function handleMe(req, res) {
       const sets = [];
       const args = [];
 
-      /* ⭐ FIXED: compare lowercase to lowercase */
       if (typeof username === 'string' && username.trim() && username.trim().toLowerCase() !== String(current.username).toLowerCase()) {
         const clean = username.trim().toLowerCase().replace(/\s+/g, '');
         if (!/^[a-z0-9_]{3,8}$/.test(clean)) return res.status(400).json({ ok: false, error: 'Username: 3-8 chars, a-z 0-9 _' });
 
-        /* Owner bypasses cooldown */
         if (!isOwner) {
           const sinceChange = now - Number(current.username_changed_at || 0);
           if (sinceChange < 7 * DAY) {
@@ -436,7 +435,6 @@ async function handleMe(req, res) {
         const cleanName = display_name.trim().slice(0, 30);
         const oldName = (current.display_name || '').trim();
         if (cleanName !== oldName) {
-          /* Owner bypasses cooldown */
           if (!isOwner) {
             const sinceChange = now - Number(current.name_changed_at || 0);
             if (sinceChange < 3 * DAY) {
@@ -448,7 +446,6 @@ async function handleMe(req, res) {
         }
       }
 
-      /* Picture */
       if (typeof picture === 'string') {
         const isVideo = picture.startsWith('data:video/') || /\.(mp4|webm|mov|ogv)(\?|#|$)/i.test(picture);
         const isGif = picture.startsWith('data:image/gif') || /\.gif(\?|#|$)/i.test(picture);
@@ -466,7 +463,6 @@ async function handleMe(req, res) {
         args.push(picture);
       }
 
-      /* Cover */
       if (typeof cover === 'string') {
         const isVideo = cover.startsWith('data:video/') || /\.(mp4|webm|mov|ogv)(\?|#|$)/i.test(cover);
         const isGif = cover.startsWith('data:image/gif') || /\.gif(\?|#|$)/i.test(cover);
@@ -579,6 +575,7 @@ async function handleAdminMessages(req, res) {
           sql: 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = ?',
           args: ['chat_open', newVal, newVal],
         });
+        publishChatToggle(newVal === '1').catch(() => {});
         return res.status(200).json({ ok: true, chatOpen: newVal === '1' });
       }
       if (action === 'clear_deleted') {
@@ -611,18 +608,22 @@ async function handleAdminAction(req, res) {
     switch (action) {
       case 'ban':
         await db.execute({ sql: 'UPDATE users SET banned = ? WHERE id = ?', args: [value ? 1 : 0, userId] });
+        publishUserEvent(userId, { type: 'banned', value: !!value }).catch(() => {});
         return res.status(200).json({ ok: true });
       case 'mute':
         await db.execute({ sql: 'UPDATE users SET muted = ? WHERE id = ?', args: [value ? 1 : 0, userId] });
+        publishUserEvent(userId, { type: 'muted', value: !!value }).catch(() => {});
         return res.status(200).json({ ok: true });
       case 'verify':
         if (admin.role !== 'owner') return res.status(403).json({ ok: false, error: 'Owner only' });
         await db.execute({ sql: 'UPDATE users SET verified = ? WHERE id = ?', args: [value ? 1 : 0, userId] });
+        publishUserEvent(userId, { type: 'verified', value: !!value }).catch(() => {});
         return res.status(200).json({ ok: true });
       case 'role':
         if (admin.role !== 'owner') return res.status(403).json({ ok: false, error: 'Owner only' });
         if (!['user', 'admin'].includes(value)) return res.status(400).json({ ok: false, error: 'Invalid role' });
         await db.execute({ sql: 'UPDATE users SET role = ? WHERE id = ?', args: [value, userId] });
+        publishUserEvent(userId, { type: 'role', value }).catch(() => {});
         return res.status(200).json({ ok: true });
       default:
         return res.status(400).json({ ok: false, error: 'Unknown action' });
@@ -654,4 +655,4 @@ export default async function handler(req, res) {
   if (route === 'admin/action') return handleAdminAction(req, res);
 
   return res.status(404).json({ ok: false, error: 'Route not found: ' + route });
-    }
+}
