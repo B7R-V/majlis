@@ -12,20 +12,21 @@ export default async function handler(req, res) {
   try {
     const ably = getAbly();
 
+    const capability = {
+      'majlis-chat': ['subscribe', 'publish'],
+      'majlis-settings': ['subscribe'],
+      [`user-${user.sub}`]: ['subscribe'],
+    };
+
     const tokenRequest = await ably.auth.createTokenRequest({
       clientId: user.sub,
-      capability: {
-        '*': ['publish', 'subscribe', 'presence', 'history'],
-      },
+      capability: JSON.stringify(capability),
       ttl: 60 * 60 * 1000,
     });
 
-    return res.status(200).json({
-      ok: true,
-      tokenRequest,
-    });
+    return res.status(200).json({ ok: true, tokenRequest });
   } catch (e) {
     console.error('Ably token error:', e.message);
     return res.status(500).json({ ok: false, error: 'Token error' });
   }
-}
+      }
