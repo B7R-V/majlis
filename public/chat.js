@@ -490,7 +490,11 @@ async function initAbly() {
         renderSidebarUser();
         if (ev.value) toast('You are now verified ✅', 'ok');
         else toast('Your verification was removed', 'bad');
-        refreshChat();
+
+        lastTimestamp = 0;
+        messagesEl.innerHTML = '';
+        messageMap.clear();
+        await pollMessages();
       }
 
       if (ev.type === 'role') {
