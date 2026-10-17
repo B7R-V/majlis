@@ -12,10 +12,6 @@
     { "source": "/api/admin/messages", "destination": "/api/index?route=admin/messages" },
     { "source": "/api/admin/action", "destination": "/api/index?route=admin/action" }
   ],
-  "redirects": [
-    { "source": "/admin.html", "destination": "/", "permanent": false },
-    { "source": "/admin", "destination": "/", "permanent": false }
-  ],
   "headers": [
     {
       "source": "/(.*)",
@@ -23,8 +19,7 @@
         { "key": "X-Frame-Options", "value": "DENY" },
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
-        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" },
-        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.ably.com https://cdn.ably.io https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' data: blob:; connect-src 'self' https://*.ably.io wss://*.ably.io https://*.ably.com wss://*.ably.com https://*.turso.io; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" }
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" }
       ]
     },
     {
@@ -38,12 +33,6 @@
     {
       "source": "/(.*).js",
       "headers": [{ "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }]
-    },
-    {
-      "source": "/mjpanel-x9k3q7",
-      "headers": [
-        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
-      ]
     }
   ]
 }
