@@ -570,3 +570,92 @@ textarea.field { resize: vertical; min-height: 5rem; line-height: 1.7; }
   #profileView, #editView { padding: 1rem .75rem; }
   .page-header { padding: .75rem 1rem; }
   }
+/* ============ Typing Indicator ============ */
+.typing-bar {
+  padding: 0.4rem 1rem;
+  min-height: 1.75rem;
+  display: flex;
+  align-items: center;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.typing-bar.hidden {
+  display: none;
+}
+
+.typing-content {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 1.35rem;
+}
+
+.typing-avatars {
+  display: flex;
+  align-items: center;
+}
+
+.typing-avatar {
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 50%;
+  background-size: cover;
+  background-position: center;
+  background-color: var(--surface-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-inline-start: -0.4rem;
+  border: 2px solid var(--surface);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.typing-avatar:first-child {
+  margin-inline-start: 0;
+}
+
+.typing-avatar video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.typing-dots {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  margin-inline-start: 0.5rem;
+}
+
+.typing-dots span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: typing-bounce 1.2s infinite ease-in-out;
+}
+
+.typing-dots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.typing-dots span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes typing-bounce {
+  0%, 60%, 100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
