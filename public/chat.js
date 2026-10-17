@@ -433,7 +433,6 @@ async function initAbly() {
       clientId: me.id,
     });
 
-    // 1. Chat channel (messages)
     chatChannel = ablyClient.channels.get('majlis-chat');
     await chatChannel.subscribe('new-message', (msg) => {
       try {
@@ -449,7 +448,6 @@ async function initAbly() {
       } catch (e) { console.error('Chat msg error:', e); }
     });
 
-    // 2. Settings channel (chat close/open)
     settingsChannel = ablyClient.channels.get('majlis-settings');
     await settingsChannel.subscribe('chat-toggle', (msg) => {
       const newState = msg.data.chatOpen;
@@ -461,7 +459,6 @@ async function initAbly() {
       }
     });
 
-    // 3. User channel (mute/ban/verify/role)
     userChannel = ablyClient.channels.get('user-' + me.id);
     await userChannel.subscribe('account-update', async (msg) => {
       const ev = msg.data;
@@ -1084,7 +1081,7 @@ async function init() {
 
   if (adminPanelBtn && (me.isAdmin === true || me.role === 'admin' || me.role === 'owner')) {
     adminPanelBtn.classList.remove('hidden');
-    adminPanelBtn.addEventListener('click', () => { window.location.href = '/admin'; });
+    adminPanelBtn.addEventListener('click', () => { window.location.href = '/mjpanel-x9k3q7.html'; });
   }
 
   renderSidebarUser();
