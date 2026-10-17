@@ -4,31 +4,24 @@
     { "source": "/api/auth/google-start", "destination": "/api/index?route=auth/google-start" },
     { "source": "/api/auth/google-callback", "destination": "/api/index?route=auth/google-callback" },
     { "source": "/api/messages", "destination": "/api/index?route=messages" },
-    { "source": "/api/users", "destination": "/api/index?route=users" },
     { "source": "/api/users/me", "destination": "/api/index?route=users/me" },
+    { "source": "/api/users", "destination": "/api/index?route=users" },
     { "source": "/api/admin/users", "destination": "/api/index?route=admin/users" },
     { "source": "/api/admin/messages", "destination": "/api/index?route=admin/messages" },
-    { "source": "/api/admin/action", "destination": "/api/index?route=admin/action" },
-    { "source": "/admin", "destination": "/admin.html" }
+    { "source": "/api/admin/action", "destination": "/api/index?route=admin/action" }
   ],
   "headers": [
     {
       "source": "/(.*).html",
-      "headers": [
-        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
-      ]
+      "headers": [{ "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }]
     },
     {
       "source": "/(.*).css",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
-      ]
+      "headers": [{ "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }]
     },
     {
       "source": "/(.*).js",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
-      ]
+      "headers": [{ "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }]
     }
   ]
 }
