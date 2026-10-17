@@ -57,7 +57,7 @@ if (errParam) {
       headers: { Authorization: 'Bearer ' + existingToken },
     });
     if (r.ok) {
-      window.location.replace('/chat.html');
+      window.location.replace('/chat');
       return;
     }
   } catch (e) {}
