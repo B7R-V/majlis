@@ -38,6 +38,8 @@ const replyText = $('#replyText');
 const cancelReply = $('#cancelReply');
 const chatClosedBanner = $('#chatClosedBanner');
 const mutedBanner = $('#mutedBanner');
+const typingBar = $('#typingBar');
+const typingContent = $('#typingContent');
 
 let lastTimestamp = 0;
 let messageMap = new Map();
@@ -49,6 +51,14 @@ let chatChannel = null;
 let settingsChannel = null;
 let userChannel = null;
 let ablyConnected = false;
+
+const typingUsers = new Map();
+let myTypingActive = false;
+let myTypingThrottleTimer = null;
+let myTypingAfkTimer = null;
+
+const TYPING_THROTTLE = 2000;
+const TYPING_AFK_TIMEOUT = 7000;
 
 const api = (path, opts = {}) =>
   fetch(path, {
@@ -62,7 +72,7 @@ const api = (path, opts = {}) =>
     const data = await r.json().catch(() => ({}));
     if (r.status === 401) {
       localStorage.clear();
-      window.location.replace('/index.html');
+      window.location.replace('/');
       throw new Error('Session expired');
     }
     if (r.status === 403 && data.error === 'You are banned') {
@@ -73,7 +83,6 @@ const api = (path, opts = {}) =>
     return data;
   });
 
-/* Toast */
 const toastEl = $('#toast');
 let toastTimer;
 function toast(msg, type = '') {
@@ -84,7 +93,6 @@ function toast(msg, type = '') {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2500);
 }
 
-/* Theme */
 const savedTheme = localStorage.getItem('majlis_theme') || 'dark';
 document.documentElement.setAttribute('data-theme', savedTheme);
 document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
@@ -96,7 +104,6 @@ document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
   });
 });
 
-/* Sidebar */
 function openSidebar() {
   sidebar.classList.add('open');
   sidebarBackdrop.classList.add('show');
@@ -109,7 +116,6 @@ menuBtn?.addEventListener('click', openSidebar);
 sidebarClose?.addEventListener('click', closeSidebar);
 sidebarBackdrop?.addEventListener('click', closeSidebar);
 
-/* Utils */
 function escapeHTML(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
@@ -142,7 +148,6 @@ function isAtBottom() {
   return messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 120;
 }
 
-/* Banned */
 function showBanned() {
   closeSidebar();
   ['chatView', 'profileView', 'editView'].forEach(id => {
@@ -151,7 +156,6 @@ function showBanned() {
   document.getElementById('bannedView')?.classList.remove('hidden');
 }
 
-/* BADGES */
 const BADGE_SVG = {
   owner: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z"/></svg>',
   admin: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>',
@@ -197,7 +201,6 @@ function showView(name) {
   closeSidebar();
 }
 
-/* Sidebar user */
 function renderSidebarUser() {
   const box = document.getElementById('sidebarUser');
   if (!box || !me) return;
@@ -214,7 +217,6 @@ function renderSidebarUser() {
   box.onclick = () => openProfile(me.id);
 }
 
-/* Chat lock */
 function updateChatLock() {
   if (!chatOpen && !me.isAdmin) chatClosedBanner?.classList.remove('hidden');
   else chatClosedBanner?.classList.add('hidden');
@@ -233,7 +235,6 @@ function updateChatLock() {
   }
 }
 
-/* Reply helpers */
 function buildReplyPreviewHTML(replyId) {
   const parent = messageMap.get(replyId);
   if (!parent) return '';
@@ -279,7 +280,6 @@ function scrollToMsg(id) {
   setTimeout(() => el.classList.remove('flash'), 1200);
 }
 
-/* Swipe */
 function attachSwipe(bodyEl, m) {
   if (!bodyEl) return;
   let startX = 0, startY = 0, curX = 0;
@@ -328,7 +328,6 @@ function attachSwipe(bodyEl, m) {
   });
 }
 
-/* Render message */
 function renderMessage(m) {
   if (messageMap.has(m.id)) return;
   const isOwn = me && m.user_id === me.id;
@@ -418,6 +417,115 @@ function renderMessage(m) {
   messageMap.set(m.id, m);
 }
 
+/* ============ TYPING INDICATOR ============ */
+function publishTypingStart() {
+  if (!chatChannel || !ablyConnected) return;
+  chatChannel.publish('typing-start', {
+    user_id: me.id,
+    display_name: me.display_name || me.username || 'User',
+    picture: me.picture || null,
+  }).catch(() => {});
+}
+
+function publishTypingStop() {
+  if (!chatChannel || !ablyConnected) return;
+  chatChannel.publish('typing-stop', { user_id: me.id }).catch(() => {});
+}
+
+function handleLocalTyping() {
+  if (!chatChannel || !ablyConnected) return;
+  if (me.muted) return;
+  if (!chatOpen && !me.isAdmin) return;
+
+  const hasText = input.value.trim().length > 0;
+
+  if (!hasText) {
+    stopMyTyping();
+    return;
+  }
+
+  if (!myTypingActive) {
+    myTypingActive = true;
+    publishTypingStart();
+  } else if (!myTypingThrottleTimer) {
+    myTypingThrottleTimer = setTimeout(() => {
+      myTypingThrottleTimer = null;
+      if (myTypingActive) publishTypingStart();
+    }, TYPING_THROTTLE);
+  }
+
+  clearTimeout(myTypingAfkTimer);
+  myTypingAfkTimer = setTimeout(() => {
+    stopMyTyping();
+  }, TYPING_AFK_TIMEOUT);
+}
+
+function stopMyTyping() {
+  clearTimeout(myTypingAfkTimer);
+  myTypingAfkTimer = null;
+  clearTimeout(myTypingThrottleTimer);
+  myTypingThrottleTimer = null;
+  if (myTypingActive) {
+    myTypingActive = false;
+    publishTypingStop();
+  }
+}
+
+function addTypingUser(user) {
+  if (!user || !user.user_id || user.user_id === me.id) return;
+
+  const existing = typingUsers.get(user.user_id);
+  if (existing) clearTimeout(existing.timer);
+
+  const timer = setTimeout(() => {
+    typingUsers.delete(user.user_id);
+    renderTypingBar();
+  }, TYPING_AFK_TIMEOUT);
+
+  typingUsers.set(user.user_id, { user, timer });
+  renderTypingBar();
+}
+
+function removeTypingUser(userId) {
+  const existing = typingUsers.get(userId);
+  if (existing) {
+    clearTimeout(existing.timer);
+    typingUsers.delete(userId);
+    renderTypingBar();
+  }
+}
+
+function renderTypingBar() {
+  if (!typingBar || !typingContent) return;
+
+  if (typingUsers.size === 0) {
+    typingBar.classList.add('hidden');
+    typingContent.innerHTML = '';
+    return;
+  }
+
+  const users = Array.from(typingUsers.values()).map(x => x.user);
+  const shown = users.slice(0, 3);
+
+  const avatarsHTML = shown.map(u => {
+    const pic = u.picture;
+    if (pic) {
+      if (isVideoMedia(pic)) {
+        return `<div class="typing-avatar"><video src="${escapeAttr(pic)}" autoplay loop muted playsinline></video></div>`;
+      }
+      return `<div class="typing-avatar" style="background-image:url('${escapeAttr(pic)}')"></div>`;
+    }
+    const initial = (u.display_name || '?').trim().charAt(0).toUpperCase() || '?';
+    return `<div class="typing-avatar">${escapeHTML(initial)}</div>`;
+  }).join('');
+
+  typingContent.innerHTML = `
+    <div class="typing-avatars">${avatarsHTML}</div>
+    <span class="typing-dots"><span></span><span></span><span></span></span>
+  `;
+  typingBar.classList.remove('hidden');
+}
+
 /* ⭐ ABLY: Real-time */
 async function initAbly() {
   try {
@@ -437,6 +545,7 @@ async function initAbly() {
     await chatChannel.subscribe('new-message', (msg) => {
       try {
         const m = msg.data;
+        removeTypingUser(m.user_id);
         if (!messageMap.has(m.id)) {
           const wasAtBottom = isAtBottom();
           renderMessage(m);
@@ -446,6 +555,14 @@ async function initAbly() {
           }
         }
       } catch (e) { console.error('Chat msg error:', e); }
+    });
+
+    chatChannel.subscribe('typing-start', (msg) => {
+      addTypingUser(msg.data);
+    });
+
+    chatChannel.subscribe('typing-stop', (msg) => {
+      removeTypingUser(msg.data.user_id);
     });
 
     settingsChannel = ablyClient.channels.get('majlis-settings');
@@ -533,7 +650,6 @@ async function initAbly() {
   }
 }
 
-/* Poll messages (fallback) */
 async function pollMessages() {
   try {
     const url = lastTimestamp > 0 ? `/api/messages?after=${lastTimestamp}` : '/api/messages?limit=50';
@@ -569,7 +685,6 @@ async function pollMessages() {
   }
 }
 
-/* Poll online */
 async function pollOnline() {
   try {
     const data = await api('/api/users?online=1');
@@ -599,7 +714,6 @@ async function pollOnline() {
   } catch (e) {}
 }
 
-/* Send */
 async function sendMessage() {
   if (me.muted) { toast('You are muted', 'bad'); return; }
   if (!chatOpen && !me.isAdmin) { toast('Chat is closed', 'bad'); return; }
@@ -620,6 +734,7 @@ async function sendMessage() {
     input.value = '';
     input.style.height = 'auto';
     clearReply();
+    stopMyTyping();
 
     if (data.message.created_at > lastTimestamp) {
       lastTimestamp = data.message.created_at;
@@ -646,9 +761,12 @@ input?.addEventListener('keydown', (e) => {
 input?.addEventListener('input', () => {
   input.style.height = 'auto';
   input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+  handleLocalTyping();
+});
+input?.addEventListener('blur', () => {
+  stopMyTyping();
 });
 
-/* PROFILE */
 async function openProfile(userId) {
   try {
     const data = await api('/api/users?id=' + encodeURIComponent(userId));
@@ -729,7 +847,6 @@ async function openProfile(userId) {
   }
 }
 
-/* File helpers */
 function fileToDataURL(file, maxSize = 400, quality = 0.8) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -766,7 +883,6 @@ function fileToBase64(file) {
   });
 }
 
-/* EDIT PROFILE */
 async function openEdit() {
   try {
     const data = await api('/api/users/me');
@@ -1025,22 +1141,18 @@ async function openEdit() {
   }
 }
 
-/* Sidebar: My Profile */
 document.getElementById('myProfileBtn')?.addEventListener('click', () => openProfile(me.id));
 
-/* Logout */
 document.getElementById('logoutBtn')?.addEventListener('click', () => {
   localStorage.removeItem('majlis_token');
   localStorage.removeItem('majlis_user');
   window.location.replace('/');
 });
 
-/* Request unban */
 document.getElementById('requestUnbanBtn')?.addEventListener('click', () => {
   toast('Your request has been sent to admin', 'ok');
 });
 
-/* Fallback sync (slower now) */
 async function syncState() {
   try {
     const data = await api('/api/users/me');
@@ -1075,7 +1187,6 @@ async function syncState() {
   } catch (e) {}
 }
 
-/* INIT */
 async function init() {
   if (me.banned) { showBanned(); return; }
 
