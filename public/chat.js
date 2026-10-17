@@ -2,7 +2,7 @@ const $ = (s, el = document) => el.querySelector(s);
 
 const token = localStorage.getItem('majlis_token');
 if (!token) {
-  window.location.replace('/index.html');
+  window.location.replace('/');
   throw new Error('No token');
 }
 
@@ -17,7 +17,7 @@ try {
 
 if (!me) {
   localStorage.clear();
-  window.location.replace('/index.html');
+  window.location.replace('/');
   throw new Error('No user');
 }
 
@@ -1032,7 +1032,7 @@ document.getElementById('myProfileBtn')?.addEventListener('click', () => openPro
 document.getElementById('logoutBtn')?.addEventListener('click', () => {
   localStorage.removeItem('majlis_token');
   localStorage.removeItem('majlis_user');
-  window.location.replace('/index.html');
+  window.location.replace('/');
 });
 
 /* Request unban */
@@ -1081,7 +1081,7 @@ async function init() {
 
   if (adminPanelBtn && (me.isAdmin === true || me.role === 'admin' || me.role === 'owner')) {
     adminPanelBtn.classList.remove('hidden');
-    adminPanelBtn.addEventListener('click', () => { window.location.href = '/mjpanel-x9k3q7.html'; });
+    adminPanelBtn.addEventListener('click', () => { window.location.href = '/mjpanel-x9k3q7'; });
   }
 
   renderSidebarUser();
