@@ -4,6 +4,15 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>مجلس</title>
+  <script>
+  (function () {
+    try {
+      if (!localStorage.getItem('majlis_token')) {
+        window.location.replace('/');
+      }
+    } catch (e) {}
+  })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@200;300;400;500;600;700&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
@@ -136,4 +145,4 @@
 <script src="https://cdn.ably.com/lib/ably.min-2.js"></script>
   <script src="/chat.js"></script>
 </body>
-  </html>
+</html>
