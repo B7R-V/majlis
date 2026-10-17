@@ -9,6 +9,27 @@ import {
 
 const DAY = 24 * 60 * 60 * 1000;
 
+/* ============ CORS ============ */
+function getAllowedOrigin(req) {
+  const origin = req.headers.origin || '';
+  const allowed = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+
+  if (allowed.includes(origin)) return origin;
+  return allowed[0] || 'https://majles.vercel.app';
+}
+
+function setCorsHeaders(req, res) {
+  const origin = getAllowedOrigin(req);
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Access-Control-Max-Age', '86400');
+}
+
 /* ============ AUTH: LOGIN ============ */
 async function handleLogin(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
@@ -633,6 +654,12 @@ async function handleAdminAction(req, res) {
 
 /* ============ ROUTER ============ */
 export default async function handler(req, res) {
+  setCorsHeaders(req, res);
+
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+
   let route = req.query.route || '';
   if (!route) {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
