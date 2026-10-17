@@ -1,4 +1,6 @@
 {
+  "cleanUrls": true,
+  "trailingSlash": false,
   "rewrites": [
     { "source": "/api/auth/login", "destination": "/api/index?route=auth/login" },
     { "source": "/api/auth/google-start", "destination": "/api/index?route=auth/google-start" },
@@ -9,6 +11,10 @@
     { "source": "/api/admin/users", "destination": "/api/index?route=admin/users" },
     { "source": "/api/admin/messages", "destination": "/api/index?route=admin/messages" },
     { "source": "/api/admin/action", "destination": "/api/index?route=admin/action" }
+  ],
+  "redirects": [
+    { "source": "/admin.html", "destination": "/", "permanent": false },
+    { "source": "/admin", "destination": "/", "permanent": false }
   ],
   "headers": [
     {
@@ -34,7 +40,7 @@
       "headers": [{ "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }]
     },
     {
-      "source": "/mjpanel-x9k3q7.html",
+      "source": "/mjpanel-x9k3q7",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
       ]
