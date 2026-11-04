@@ -111,9 +111,29 @@ loginForm?.addEventListener('submit', (e) => {
     });
 });
 
-googleBtn?.addEventListener('click', () => {
+googleBtn?.addEventListener('click', async () => {
+  if (!turnstileToken) {
+    setNote('الرجاء إكمال التحقق الأمني (Cloudflare)');
+    return;
+  }
+
   setNote('');
   googleBtn.disabled = true;
   setNote('Redirecting to Google...', true);
-  window.location.href = '/api/auth/google-start';
+  
+  try {
+    const res = await fetch('/api/auth/google-start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ turnstileToken })
+    });
+    
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || 'فشل التحقق');
+    
+    window.location.href = data.url;
+  } catch (err) {
+    googleBtn.disabled = false;
+    setNote(err.message, false);
+  }
 });
