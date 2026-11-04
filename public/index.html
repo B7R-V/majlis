@@ -4,15 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>مجلس — دخول</title>
-  <script>
-  (function () {
-    try {
-      if (localStorage.getItem('majlis_token')) {
-        window.location.replace('/chat');
-      }
-    } catch (e) {}
-  })();
-  </script>
+  
+  <!-- Cloudflare Turnstile Script -->
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@200;300;400;500;600;700&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
@@ -52,7 +47,10 @@
         <label class="field-label">Password</label>
         <input class="field" type="password" name="password" placeholder="••••••••" autocomplete="current-password" required>
 
-        <button type="submit" class="btn-primary btn-lg w-full">
+        <!-- Cloudflare Turnstile Widget -->
+        <div class="cf-turnstile" data-sitekey="0x4AAAAAAFzZAt2mGACy8xuE" data-theme="dark" data-callback="onTurnstileSuccess" style="margin-bottom: 10px; display: flex; justify-content: center;"></div>
+
+        <button type="submit" class="btn-primary btn-lg w-full" id="submitBtn" disabled>
           <span>Sign In</span>
         </button>
       </form>
@@ -83,6 +81,14 @@
 
   <div class="toast" id="toast"></div>
 
+  <script>
+    let turnstileToken = null;
+    function onTurnstileSuccess(token) {
+      turnstileToken = token;
+      const btn = document.getElementById('submitBtn');
+      if (btn) btn.disabled = false;
+    }
+  </script>
   <script src="/app.js"></script>
 </body>
-</html>
+  </html>
