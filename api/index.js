@@ -9,15 +9,6 @@ import {
 
 const DAY = 24 * 60 * 60 * 1000;
 
-/* ============ STORE ITEMS ============ */
-const STORE_ITEMS = {
-  'king': { type: 'badge', name: 'King', price: 500, icon: '👑' },
-  'rich': { type: 'badge', name: 'Rich', price: 1000, icon: '💎' },
-  'gold': { type: 'name_color', name: 'gold', price: 300, desc: 'اسم ذهبي' },
-  'rgb': { type: 'name_color', name: 'rgb', price: 800, desc: 'اسم متحرك' },
-  'neon': { type: 'avatar_frame', name: 'neon', price: 600, desc: 'برواز نيون' }
-};
-
 /* ============ CORS ============ */
 function getAllowedOrigin(req) {
   const origin = req.headers.origin || '';
@@ -34,36 +25,36 @@ function setCorsHeaders(req, res) {
   res.setHeader('Access-Control-Max-Age', '86400');
 }
 
-/* ============ AUTH: LOGIN ============ */
-async function handleLogin(req, res) {
-  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
-  const { email, password, turnstileToken } = req.body || {};
-  if (!email || !password) return res.status(400).json({ ok: false, error: 'Fill all fields' });
-
-  // 1. التحقق من Turnstile
-  if (!turnstileToken) {
-    return res.status(400).json({ ok: false, error: 'التحقق الأمني مطلوب' });
-  }
-
+/* ============ TURNSTILE VERIFICATION ============ */
+async function verifyTurnstile(token) {
+  if (!token) return { success: false };
   try {
     const verifyRes = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         secret: process.env.TURNSTILE_SECRET_KEY || '0x4AAAAAAFzZAmqI_IK7QAPxH4K43a6WClk',
-        response: turnstileToken,
+        response: token,
       }),
     });
-    const verifyData = await verifyRes.json();
-
-    if (!verifyData.success) {
-      return res.status(403).json({ ok: false, error: 'فشل التحقق الأمني، جرب تاني' });
-    }
+    return await verifyRes.json();
   } catch (e) {
-    return res.status(500).json({ ok: false, error: 'خطأ في التحقق من الحماية' });
+    return { success: false };
+  }
+}
+
+/* ============ AUTH: LOGIN ============ */
+async function handleLogin(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  const { email, password, turnstileToken } = req.body || {};
+  if (!email || !password) return res.status(400).json({ ok: false, error: 'Fill all fields' });
+
+  // التحقق من Turnstile
+  const turnstileData = await verifyTurnstile(turnstileToken);
+  if (!turnstileData.success) {
+    return res.status(403).json({ ok: false, error: 'فشل التحقق الأمني (Cloudflare)، جرب تاني.' });
   }
 
-  // 2. التحقق من البيانات
   const admins = loadAdmins();
   const lower = email.toLowerCase().trim();
   let account = null, username = null;
@@ -98,14 +89,29 @@ async function handleLogin(req, res) {
 }
 
 /* ============ AUTH: GOOGLE ============ */
-function handleGoogleStart(req, res) {
+async function handleGoogleStart(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  
+  const { turnstileToken } = req.body || {};
+  
+  // التحقق من Turnstile قبل ما نسمح بالدخول بجوجل
+  const turnstileData = await verifyTurnstile(turnstileToken);
+  if (!turnstileData.success) {
+    return res.status(403).json({ ok: false, error: 'فشل التحقق الأمني (Cloudflare)، جرب تاني.' });
+  }
+
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const baseUrl = process.env.SITE_URL || `https://${req.headers.host}`;
   const redirectUri = `${baseUrl}/api/auth/google-callback`;
   const state = crypto.randomBytes(16).toString('hex');
   const params = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope: 'openid email profile', prompt: 'select_account', access_type: 'offline', state });
+  
   res.setHeader('Set-Cookie', `oauth_state=${state}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600`);
-  return res.redirect(302, `https://accounts.google.com/o/oauth2/v2/auth?${params}`);
+  
+  return res.status(200).json({ 
+    ok: true, 
+    url: `https://accounts.google.com/o/oauth2/v2/auth?${params}` 
+  });
 }
 
 async function handleGoogleCallback(req, res) {
@@ -185,12 +191,12 @@ async function handleMessages(req, res) {
       const adminFilter = isAdmin ? '' : "AND (m.deleted_by IS NULL OR m.deleted_by != 'admin')";
       let sql, args;
       if (after > 0) {
-        sql = `SELECT m.id, m.content, m.reply_to, m.created_at, m.is_deleted, m.deleted_by, m.user_id, u.username, u.display_name, u.picture, u.role, u.verified, u.name_color, u.avatar_frame, u.badges
+        sql = `SELECT m.id, m.content, m.reply_to, m.created_at, m.is_deleted, m.deleted_by, m.user_id, u.username, u.display_name, u.picture, u.role, u.verified
                FROM messages m LEFT JOIN users u ON u.id = m.user_id WHERE m.created_at > ? ${adminFilter} ORDER BY m.created_at ASC LIMIT ?`;
         args = [after, limit];
       } else {
         sql = `SELECT * FROM (
-                 SELECT m.id, m.content, m.reply_to, m.created_at, m.is_deleted, m.deleted_by, m.user_id, u.username, u.display_name, u.picture, u.role, u.verified, u.name_color, u.avatar_frame, u.badges
+                 SELECT m.id, m.content, m.reply_to, m.created_at, m.is_deleted, m.deleted_by, m.user_id, u.username, u.display_name, u.picture, u.role, u.verified
                  FROM messages m LEFT JOIN users u ON u.id = m.user_id WHERE 1=1 ${adminFilter} ORDER BY m.created_at DESC LIMIT ?
                ) sub ORDER BY created_at ASC`;
         args = [limit];
@@ -202,8 +208,7 @@ async function handleMessages(req, res) {
         return {
           id: row.id, user_id: row.user_id, username: row.username || 'User', display_name: row.display_name || row.username || 'User',
           picture: row.picture || null, role: row.role || 'user', verified: !!row.verified, content, reply_to: row.reply_to || null,
-          is_deleted: !!row.is_deleted, deleted_by: deletedBy, created_at: Number(row.created_at),
-          name_color: row.name_color || '', avatar_frame: row.avatar_frame || '', badges: row.badges || '[]'
+          is_deleted: !!row.is_deleted, deleted_by: deletedBy, created_at: Number(row.created_at)
         };
       });
       const setting = await db.execute({ sql: 'SELECT value FROM settings WHERE key = ?', args: ['chat_open'] });
@@ -217,25 +222,22 @@ async function handleMessages(req, res) {
     if (!trimmed) return res.status(400).json({ ok: false, error: 'Empty message' });
     if (trimmed.length > 2000) return res.status(400).json({ ok: false, error: 'Too long' });
     try {
-      const userRow = await db.execute({ sql: 'SELECT banned, muted, points, name_color, avatar_frame, badges FROM users WHERE id = ?', args: [user.sub] });
+      const userRow = await db.execute({ sql: 'SELECT banned, muted FROM users WHERE id = ?', args: [user.sub] });
       if (!userRow.rows.length) return res.status(404).json({ ok: false, error: 'User not found. Logout and login again.' });
       if (userRow.rows[0].banned) return res.status(403).json({ ok: false, error: 'You are banned' });
       if (userRow.rows[0].muted) return res.status(403).json({ ok: false, error: 'You are muted' });
       const setting = await db.execute({ sql: 'SELECT value FROM settings WHERE key = ?', args: ['chat_open'] });
       const chatOpen = setting.rows[0]?.value === '1';
       if (!chatOpen && !user.isAdmin) return res.status(403).json({ ok: false, error: 'Chat is closed' });
-      
-      const newPoints = (userRow.rows[0].points || 0) + 5;
-      await db.execute({ sql: 'UPDATE users SET points = ? WHERE id = ?', args: [newPoints, user.sub] });
 
       const id = crypto.randomUUID();
       const now = Date.now();
       await db.execute({ sql: `INSERT INTO messages (id, user_id, content, reply_to, is_deleted, deleted_by, created_at) VALUES (?, ?, ?, ?, 0, '', ?)`, args: [id, user.sub, trimmed, reply_to || null, now] });
-      const u = await db.execute({ sql: 'SELECT username, display_name, picture, role, verified, name_color, avatar_frame, badges FROM users WHERE id = ?', args: [user.sub] });
+      const u = await db.execute({ sql: 'SELECT username, display_name, picture, role, verified FROM users WHERE id = ?', args: [user.sub] });
       const uInfo = u.rows[0] || {};
       return res.status(200).json({
         ok: true, message: {
-          id, user_id: user.sub, username: uInfo.username || user.username, display_name: uInfo.display_name || uInfo.username || user.username, picture: uInfo.picture || null, role: uInfo.role || user.role, verified: !!uInfo.verified, content: trimmed, reply_to: reply_to || null, is_deleted: false, deleted_by: '', created_at: now, name_color: uInfo.name_color || '', avatar_frame: uInfo.avatar_frame || '', badges: uInfo.badges || '[]'
+          id, user_id: user.sub, username: uInfo.username || user.username, display_name: uInfo.display_name || uInfo.username || user.username, picture: uInfo.picture || null, role: uInfo.role || user.role, verified: !!uInfo.verified, content: trimmed, reply_to: reply_to || null, is_deleted: false, deleted_by: '', created_at: now
         },
       });
     } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
@@ -264,17 +266,17 @@ async function handleUsers(req, res) {
   if (req.query.online === '1') {
     try {
       const cutoff = Date.now() - 60000;
-      const result = await db.execute({ sql: `SELECT id, username, display_name, picture, role, verified, name_color, avatar_frame, badges FROM users WHERE last_seen > ? AND banned = 0 ORDER BY last_seen DESC LIMIT 50`, args: [cutoff] });
-      return res.status(200).json({ ok: true, users: result.rows.map(r => ({ id: r.id, username: r.username, display_name: r.display_name || r.username, picture: r.picture, role: r.role, verified: !!r.verified, name_color: r.name_color || '', avatar_frame: r.avatar_frame || '', badges: r.badges || '[]' })) });
+      const result = await db.execute({ sql: `SELECT id, username, display_name, picture, role, verified FROM users WHERE last_seen > ? AND banned = 0 ORDER BY last_seen DESC LIMIT 50`, args: [cutoff] });
+      return res.status(200).json({ ok: true, users: result.rows.map(r => ({ id: r.id, username: r.username, display_name: r.display_name || r.username, picture: r.picture, role: r.role, verified: !!r.verified })) });
     } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
   }
   const id = req.query.id;
   if (!id) return res.status(400).json({ ok: false, error: 'id required' });
   try {
-    const result = await db.execute({ sql: `SELECT id, username, display_name, picture, cover, bio, role, verified, banned, created_at, points, name_color, avatar_frame, badges FROM users WHERE id = ?`, args: [id] });
+    const result = await db.execute({ sql: `SELECT id, username, display_name, picture, cover, bio, role, verified, banned, created_at FROM users WHERE id = ?`, args: [id] });
     if (!result.rows.length) return res.status(404).json({ ok: false, error: 'User not found' });
     const u = result.rows[0];
-    return res.status(200).json({ ok: true, user: { id: u.id, username: u.username, display_name: u.display_name || u.username, picture: u.picture, cover: u.cover || '', bio: u.bio, role: u.role, verified: !!u.verified, banned: !!u.banned, created_at: Number(u.created_at), points: Number(u.points || 0), name_color: u.name_color || '', avatar_frame: u.avatar_frame || '', badges: u.badges || '[]' } });
+    return res.status(200).json({ ok: true, user: { id: u.id, username: u.username, display_name: u.display_name || u.username, picture: u.picture, cover: u.cover || '', bio: u.bio, role: u.role, verified: !!u.verified, banned: !!u.banned, created_at: Number(u.created_at) } });
   } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
 }
 
@@ -284,11 +286,11 @@ async function handleMe(req, res) {
   if (!user) return;
   if (req.method === 'GET') {
     try {
-      const r = await db.execute({ sql: 'SELECT id, username, display_name, picture, cover, bio, role, verified, banned, muted, username_changed_at, name_changed_at, points, name_color, avatar_frame, badges FROM users WHERE id = ?', args: [user.sub] });
+      const r = await db.execute({ sql: 'SELECT id, username, display_name, picture, cover, bio, role, verified, banned, muted, username_changed_at, name_changed_at FROM users WHERE id = ?', args: [user.sub] });
       if (!r.rows.length) return res.status(404).json({ ok: false, error: 'User not found. Logout and login again.' });
       const u = r.rows[0];
       return res.status(200).json({
-        ok: true, user: { id: u.id, username: u.username, display_name: u.display_name || u.username, picture: u.picture || '', cover: u.cover || '', bio: u.bio || '', role: u.role, verified: !!u.verified, banned: !!u.banned, muted: !!u.muted, isAdmin: u.role === 'admin' || u.role === 'owner', username_changed_at: Number(u.username_changed_at || 0), name_changed_at: Number(u.name_changed_at || 0), points: Number(u.points || 0), name_color: u.name_color || '', avatar_frame: u.avatar_frame || '', badges: u.badges || '[]' },
+        ok: true, user: { id: u.id, username: u.username, display_name: u.display_name || u.username, picture: u.picture || '', cover: u.cover || '', bio: u.bio || '', role: u.role, verified: !!u.verified, banned: !!u.banned, muted: !!u.muted, isAdmin: u.role === 'admin' || u.role === 'owner', username_changed_at: Number(u.username_changed_at || 0), name_changed_at: Number(u.name_changed_at || 0) },
       });
     } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
   }
@@ -345,51 +347,6 @@ async function handleMe(req, res) {
       args.push(user.sub);
       await db.execute({ sql: `UPDATE users SET ${sets.join(', ')} WHERE id = ?`, args });
       return res.status(200).json({ ok: true });
-    } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
-  }
-  return res.status(405).json({ ok: false, error: 'Method not allowed' });
-}
-
-/* ============ STORE ============ */
-async function handleStore(req, res) {
-  const user = requireAuth(req, res);
-  if (!user) return;
-
-  if (req.method === 'GET') {
-    try {
-      const r = await db.execute({ sql: 'SELECT points, badges, name_color, avatar_frame FROM users WHERE id = ?', args: [user.sub] });
-      return res.status(200).json({ ok: true, user: r.rows[0], items: STORE_ITEMS });
-    } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
-  }
-
-  if (req.method === 'POST') {
-    const { itemId } = req.body || {};
-    const item = STORE_ITEMS[itemId];
-    if (!item) return res.status(400).json({ ok: false, error: 'العنصر غير موجود' });
-
-    try {
-      const r = await db.execute({ sql: 'SELECT points, badges, name_color, avatar_frame FROM users WHERE id = ?', args: [user.sub] });
-      const u = r.rows[0];
-      if (!u || u.points < item.price) return res.status(400).json({ ok: false, error: 'نقاطك مش كفاية' });
-
-      let currentBadges = [];
-      try { currentBadges = JSON.parse(u.badges || '[]'); } catch(e) {}
-      if (item.type === 'badge' && currentBadges.includes(itemId)) {
-        return res.status(400).json({ ok: false, error: 'عندك الشارة دي بالفعل' });
-      }
-
-      let newPoints = u.points - item.price;
-      
-      if (item.type === 'badge') {
-        currentBadges.push(itemId);
-        await db.execute({ sql: 'UPDATE users SET points = ?, badges = ? WHERE id = ?', args: [newPoints, JSON.stringify(currentBadges), user.sub] });
-      } else if (item.type === 'name_color') {
-        await db.execute({ sql: 'UPDATE users SET points = ?, name_color = ? WHERE id = ?', args: [newPoints, item.name, user.sub] });
-      } else if (item.type === 'avatar_frame') {
-        await db.execute({ sql: 'UPDATE users SET points = ?, avatar_frame = ? WHERE id = ?', args: [newPoints, item.name, user.sub] });
-      }
-
-      return res.status(200).json({ ok: true, message: 'تم الشراء بنجاح' });
     } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
   }
   return res.status(405).json({ ok: false, error: 'Method not allowed' });
@@ -494,10 +451,9 @@ export default async function handler(req, res) {
   if (route === 'messages') return handleMessages(req, res);
   if (route === 'users') return handleUsers(req, res);
   if (route === 'users/me') return handleMe(req, res);
-  if (route === 'store') return handleStore(req, res);
   if (route === 'admin/users') return handleAdminUsers(req, res);
   if (route === 'admin/messages') return handleAdminMessages(req, res);
   if (route === 'admin/action') return handleAdminAction(req, res);
 
   return res.status(404).json({ ok: false, error: 'Route not found: ' + route });
-              }
+      }
