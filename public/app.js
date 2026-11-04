@@ -79,6 +79,11 @@ loginForm?.addEventListener('submit', (e) => {
     return;
   }
 
+  if (!turnstileToken) {
+    setNote('الرجاء إكمال التحقق الأمني (Cloudflare)');
+    return;
+  }
+
   const btn = loginForm.querySelector('button[type=submit]');
   btn.disabled = true;
   setNote('Logging in...', true);
@@ -86,7 +91,7 @@ loginForm?.addEventListener('submit', (e) => {
   fetch('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, turnstileToken }),
   })
     .then(async (r) => {
       const data = await r.json().catch(() => ({}));
@@ -98,7 +103,7 @@ loginForm?.addEventListener('submit', (e) => {
       localStorage.setItem('majlis_user', JSON.stringify(data.user));
       setNote('Success, entering...', true);
       toast('Welcome', 'ok');
-      setTimeout(() => { window.location.replace('/chat.html'); }, 400);
+      setTimeout(() => { window.location.replace('/chat'); }, 400);
     })
     .catch((err) => {
       btn.disabled = false;
