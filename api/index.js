@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { OAuth2Client } from 'google-auth-library';
 import { db } from '../lib/db.js';
 import { publishUserEvent, publishChatToggle } from '../lib/ably.js';
-import { getUser, requireAuth, requireAdmin, parseCookies, loadAdmins, findAdminByEmail } from '../lib/helpers.js';
+import { requireAuth, requireAdmin, parseCookies, loadAdmins, findAdminByEmail } from '../lib/helpers.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -44,15 +44,20 @@ async function handleLogin(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
   const { email, password, turnstileToken } = req.body || {};
   if (!email || !password) return res.status(400).json({ ok: false, error: 'Fill all fields' });
+
   const turnstileData = await verifyTurnstile(turnstileToken);
-  if (!turnstileData.success) return res.status(403).json({ ok: false, error: 'فشل التحقق الأمني' });
+  if (!turnstileData.success) {
+    return res.status(403).json({ ok: false, error: 'فشل التحقق الأمني (Cloudflare)، جرب تاني.' });
+  }
+
   const admins = loadAdmins();
   const lower = email.toLowerCase().trim();
   let account = null, username = null;
   for (const [key, data] of Object.entries(admins)) {
     if (data.email && String(data.email).toLowerCase().trim() === lower) { account = data; username = key; break; }
   }
-  if (!account || account.password !== password) return res.status(401).json({ ok: false, error: 'Invalid credentials' });
+  if (!account || account.password !== password) return res.status(401).json({ ok: false, error: 'Invalid email or password' });
+  
   const role = account.role || 'admin';
   const userId = `admin:${username}`;
   const now = Date.now();
@@ -63,12 +68,15 @@ async function handleLogin(req, res) {
       await db.execute({ sql: 'UPDATE users SET last_seen = ?, role = ?, email = ?, verified = 1 WHERE id = ?', args: [now, role, account.email, userId] });
     } else {
       await db.execute({
-        sql: `INSERT INTO users (id, email, username, display_name, picture, bio, role, verified, banned, muted, created_at, last_seen, username_changed_at, name_changed_at, points) VALUES (?, ?, ?, ?, '', 'Admin', ?, 1, 0, 0, ?, ?, 0, 0, 0)`,
+        sql: `INSERT INTO users (id, email, username, display_name, picture, bio, role, verified, banned, muted, created_at, last_seen, username_changed_at, name_changed_at, points)
+              VALUES (?, ?, ?, ?, '', 'Admin', ?, 1, 0, 0, ?, ?, 0, 0, 0)`,
         args: [userId, account.email, username, username, role, now, now],
       });
     }
   } catch (e) { return res.status(500).json({ ok: false, error: 'DB error: ' + e.message }); }
+  
   const token = jwt.sign({ sub: userId, username, email: account.email, role, verified: true, isAdmin: true, picture: null }, process.env.JWT_SECRET, { expiresIn: '30d' });
+  
   return res.status(200).json({
     ok: true, token,
     user: { id: userId, username, display_name: username, email: account.email, picture: null, cover: '', bio: 'Admin', role, verified: true, isAdmin: true, banned: false, muted: false, points: 0, name_color: '', avatar_frame: '', owned_items: '[]' },
@@ -77,16 +85,26 @@ async function handleLogin(req, res) {
 
 async function handleGoogleStart(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  
   const { turnstileToken } = req.body || {};
+  
   const turnstileData = await verifyTurnstile(turnstileToken);
-  if (!turnstileData.success) return res.status(403).json({ ok: false, error: 'فشل التحقق الأمني' });
+  if (!turnstileData.success) {
+    return res.status(403).json({ ok: false, error: 'فشل التحقق الأمني (Cloudflare)، جرب تاني.' });
+  }
+
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const baseUrl = process.env.SITE_URL || `https://${req.headers.host}`;
   const redirectUri = `${baseUrl}/api/auth/google-callback`;
   const state = crypto.randomBytes(16).toString('hex');
   const params = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope: 'openid email profile', prompt: 'select_account', access_type: 'offline', state });
+  
   res.setHeader('Set-Cookie', `oauth_state=${state}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600`);
-  return res.status(200).json({ ok: true, url: `https://accounts.google.com/o/oauth2/v2/auth?${params}` });
+  
+  return res.status(200).json({ 
+    ok: true, 
+    url: `https://accounts.google.com/o/oauth2/v2/auth?${params}` 
+  });
 }
 
 async function handleGoogleCallback(req, res) {
@@ -129,7 +147,8 @@ async function handleGoogleCallback(req, res) {
       const role = adminMatch ? adminMatch.role : 'user';
       const verified = adminMatch ? 1 : 0;
       await db.execute({
-        sql: `INSERT INTO users (id, google_id, email, username, display_name, picture, bio, role, verified, banned, muted, created_at, last_seen, username_changed_at, name_changed_at, points) VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, 0, 0, ?, ?, 0, 0, 0)`,
+        sql: `INSERT INTO users (id, google_id, email, username, display_name, picture, bio, role, verified, banned, muted, created_at, last_seen, username_changed_at, name_changed_at, points)
+              VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, 0, 0, ?, ?, 0, 0, 0)`,
         args: [id, sub, email, username, name || username, picture || '', role, verified, now, now],
       });
       user = { id, google_id: sub, email, username, display_name: name || username, picture: picture || '', cover: '', bio: '', role, verified, banned: 0, muted: 0, created_at: now, last_seen: now, points: 0 };
@@ -163,17 +182,17 @@ async function handleMessages(req, res) {
       const adminFilter = isAdmin ? '' : "AND (m.deleted_by IS NULL OR m.deleted_by != 'admin')";
       let sql, args;
       if (after > 0) {
-        sql = `SELECT m.id, m.content, m.reply_to, m.created_at, m.is_deleted, m.deleted_by, m.user_id, u.username, u.display_name, u.picture, u.role, u.verified, u.name_color FROM messages m LEFT JOIN users u ON u.id = m.user_id WHERE m.created_at > ? ${adminFilter} ORDER BY m.created_at ASC LIMIT ?`;
+        sql = `SELECT m.id, m.content, m.reply_to, m.created_at, m.is_deleted, m.deleted_by, m.user_id, u.username, u.display_name, u.picture, u.role, u.verified, u.name_color, u.avatar_frame FROM messages m LEFT JOIN users u ON u.id = m.user_id WHERE m.created_at > ? ${adminFilter} ORDER BY m.created_at ASC LIMIT ?`;
         args = [after, limit];
       } else {
-        sql = `SELECT * FROM (SELECT m.id, m.content, m.reply_to, m.created_at, m.is_deleted, m.deleted_by, m.user_id, u.username, u.display_name, u.picture, u.role, u.verified, u.name_color FROM messages m LEFT JOIN users u ON u.id = m.user_id WHERE 1=1 ${adminFilter} ORDER BY m.created_at DESC LIMIT ?) sub ORDER BY created_at ASC`;
+        sql = `SELECT * FROM (SELECT m.id, m.content, m.reply_to, m.created_at, m.is_deleted, m.deleted_by, m.user_id, u.username, u.display_name, u.picture, u.role, u.verified, u.name_color, u.avatar_frame FROM messages m LEFT JOIN users u ON u.id = m.user_id WHERE 1=1 ${adminFilter} ORDER BY m.created_at DESC LIMIT ?) sub ORDER BY created_at ASC`;
         args = [limit];
       }
       const result = await db.execute({ sql, args });
       const messages = result.rows.map(row => {
         const deletedBy = row.deleted_by || '';
         const content = (row.is_deleted && deletedBy === 'user') ? null : row.content;
-        return { id: row.id, user_id: row.user_id, username: row.username || 'User', display_name: row.display_name || row.username || 'User', picture: row.picture || null, role: row.role || 'user', verified: !!row.verified, name_color: row.name_color || '', content, reply_to: row.reply_to || null, is_deleted: !!row.is_deleted, deleted_by: deletedBy, created_at: Number(row.created_at) };
+        return { id: row.id, user_id: row.user_id, username: row.username || 'User', display_name: row.display_name || row.username || 'User', picture: row.picture || null, role: row.role || 'user', verified: !!row.verified, name_color: row.name_color || '', avatar_frame: row.avatar_frame || '', content, reply_to: row.reply_to || null, is_deleted: !!row.is_deleted, deleted_by: deletedBy, created_at: Number(row.created_at) };
       });
       const setting = await db.execute({ sql: 'SELECT value FROM settings WHERE key = ?', args: ['chat_open'] });
       return res.status(200).json({ ok: true, messages, chat_open: setting.rows[0]?.value === '1' });
@@ -196,11 +215,11 @@ async function handleMessages(req, res) {
       const now = Date.now();
       await db.execute({ sql: `INSERT INTO messages (id, user_id, content, reply_to, is_deleted, deleted_by, created_at) VALUES (?, ?, ?, ?, 0, '', ?)`, args: [id, user.sub, trimmed, reply_to || null, now] });
       await db.execute({ sql: 'UPDATE users SET points = points + 5 WHERE id = ?', args: [user.sub] });
-      const pts = await db.execute({ sql: 'SELECT points, username, display_name, picture, role, verified, name_color FROM users WHERE id = ?', args: [user.sub] });
+      const pts = await db.execute({ sql: 'SELECT points, username, display_name, picture, role, verified, name_color, avatar_frame FROM users WHERE id = ?', args: [user.sub] });
       const uInfo = pts.rows[0] || {};
       return res.status(200).json({
         ok: true, new_points: Number(uInfo.points || 0),
-        message: { id, user_id: user.sub, username: uInfo.username || user.username, display_name: uInfo.display_name || uInfo.username || user.username, picture: uInfo.picture || null, role: uInfo.role || user.role, verified: !!uInfo.verified, name_color: uInfo.name_color || '', content: trimmed, reply_to: reply_to || null, is_deleted: false, deleted_by: '', created_at: now },
+        message: { id, user_id: user.sub, username: uInfo.username || user.username, display_name: uInfo.display_name || uInfo.username || user.username, picture: uInfo.picture || null, role: uInfo.role || user.role, verified: !!uInfo.verified, name_color: uInfo.name_color || '', avatar_frame: uInfo.avatar_frame || '', content: trimmed, reply_to: reply_to || null, is_deleted: false, deleted_by: '', created_at: now },
       });
     } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
   }
@@ -229,7 +248,7 @@ async function handleUsers(req, res) {
     const q = `%${req.query.q.trim()}%`;
     try {
       const result = await db.execute({
-        sql: `SELECT id, username, display_name, picture, role, verified, points, bio, cover, created_at FROM users WHERE (username LIKE ? OR display_name LIKE ?) AND id != 'support-bot' AND banned = 0 ORDER BY username ASC LIMIT 20`,
+        sql: `SELECT id, username, display_name, picture, role, verified, points, bio, cover, name_color, avatar_frame, owned_items, created_at FROM users WHERE (username LIKE ? OR display_name LIKE ?) AND id != 'support-bot' AND banned = 0 ORDER BY username ASC LIMIT 20`,
         args: [q, q]
       });
       return res.status(200).json({ ok: true, users: result.rows });
@@ -340,17 +359,19 @@ async function handleStoreEquip(req, res) {
   if (!user) return;
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
   const { itemId, itemType } = req.body || {};
-  if (!itemId || !itemType) return res.status(400).json({ ok: false, error: 'Missing fields' });
+  if (!itemType) return res.status(400).json({ ok: false, error: 'Missing fields' });
   try {
-    const r = await db.execute({ sql: 'SELECT owned_items FROM users WHERE id = ?', args: [user.sub] });
-    if (!r.rows.length) return res.status(404).json({ ok: false, error: 'User not found' });
-    let owned = [];
-    try { owned = JSON.parse(r.rows[0].owned_items || '[]'); } catch (e) { owned = []; }
-    if (!owned.includes(itemId) && itemId !== '') return res.status(400).json({ ok: false, error: 'Not owned' });
+    if (itemId) {
+      const r = await db.execute({ sql: 'SELECT owned_items FROM users WHERE id = ?', args: [user.sub] });
+      if (!r.rows.length) return res.status(404).json({ ok: false, error: 'User not found' });
+      let owned = [];
+      try { owned = JSON.parse(r.rows[0].owned_items || '[]'); } catch (e) { owned = []; }
+      if (!owned.includes(itemId)) return res.status(400).json({ ok: false, error: 'Not owned' });
+    }
     if (itemType === 'name') {
-      await db.execute({ sql: 'UPDATE users SET name_color = ? WHERE id = ?', args: [itemId, user.sub] });
+      await db.execute({ sql: 'UPDATE users SET name_color = ? WHERE id = ?', args: [itemId || '', user.sub] });
     } else {
-      await db.execute({ sql: 'UPDATE users SET avatar_frame = ? WHERE id = ?', args: [itemId, user.sub] });
+      await db.execute({ sql: 'UPDATE users SET avatar_frame = ? WHERE id = ?', args: [itemId || '', user.sub] });
     }
     return res.status(200).json({ ok: true });
   } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
@@ -523,4 +544,4 @@ export default async function handler(req, res) {
   if (route === 'admin/action') return handleAdminAction(req, res);
 
   return res.status(404).json({ ok: false, error: 'Route not found: ' + route });
-           }
+                                       }
