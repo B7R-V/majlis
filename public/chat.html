@@ -41,7 +41,16 @@
 
       <div class="sidebar-user" id="sidebarUser"></div>
 
+      <div class="sidebar-search">
+        <input type="text" id="userSearch" placeholder="ابحث عن مستخدم..." autocomplete="off">
+      </div>
+      <div class="search-results hidden" id="searchResults"></div>
+
       <div class="sidebar-actions">
+        <button class="sidebar-action" id="supportBotBtn" style="background: rgba(63,185,138,0.1); border: 1px solid rgba(63,185,138,0.3); color: var(--ok); margin-bottom: 0.25rem;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73c-.6-.34-1-.99-1-1.73a2 2 0 0 1 2-2zM7.5 13a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>
+          <span>Support Bot</span>
+        </button>
         <button class="sidebar-action" id="myProfileBtn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
           <span>My Profile</span>
@@ -149,4 +158,4 @@
   <script src="https://cdn.ably.com/lib/ably.min-2.js"></script>
   <script src="/chat.js"></script>
 </body>
-            </html>
+        </html>
