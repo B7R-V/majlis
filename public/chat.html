@@ -1,161 +1,248 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl" data-theme="dark">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>مجلس</title>
-  <script>
-  (function () {
-    try {
-      if (!localStorage.getItem('majlis_token')) {
-        window.location.replace('/');
-      }
-    } catch (e) {}
-  })();
-  </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@200;300;400;500;600;700&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css">
-  <link rel="stylesheet" href="/chat.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>مجلس</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@400;500;600;700;800;900&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/chat.css">
 </head>
-<body class="chat-page">
+<body>
 
-  <div class="view chat-app" id="chatView">
+<div class="app">
+  <div class="screens">
 
-    <aside class="chat-sidebar" id="sidebar">
-      <div class="sidebar-header">
-        <div class="brand-mini">
-          <div class="brand-mark-mini"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
-          <span>مجلس</span>
+    <div class="screen active" id="screen-chats">
+      <div class="top-bar">
+        <h1>المحادثات</h1>
+        <button class="icon-btn" data-theme-toggle>
+          <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+      <div class="search-wrap">
+        <div style="position:relative">
+          <svg class="search-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+          <input class="search-input" id="globalSearch" placeholder="ابحث عن مستخدم..." autocomplete="off">
         </div>
-        <div style="display:flex;gap:.25rem;">
-          <button class="icon-btn" data-theme-toggle title="Theme">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <div id="searchResults" class="search-results hidden"></div>
+      </div>
+      <div class="scroll" id="chatsList">
+        <div class="item" onclick="openChat('bot')">
+          <div class="item-avatar bot">🤖</div>
+          <div class="item-content">
+            <div class="item-row-1">
+              <span class="item-name">Support Bot <span class="bot-tag">BOT</span></span>
+              <span class="item-time">الآن</span>
+            </div>
+            <div class="item-row-2">
+              <span class="item-preview">متاح للمساعدة والإبلاغ</span>
+            </div>
+          </div>
+        </div>
+        <div class="item" onclick="openChat('general')">
+          <div class="item-avatar group">#</div>
+          <div class="item-content">
+            <div class="item-row-1">
+              <span class="item-name">الشات العام <span class="channel-tag">جروب</span></span>
+              <span class="item-time">الآن</span>
+            </div>
+            <div class="item-row-2">
+              <span class="item-preview">اضغط للدخول للمحادثة</span>
+            </div>
+          </div>
+        </div>
+        <div id="dmsList"></div>
+      </div>
+    </div>
+
+    <div class="screen" id="screen-channels">
+      <div class="top-bar">
+        <h1>القنوات</h1>
+      </div>
+      <div class="scroll">
+        <div class="empty-state">
+          <div class="empty-icon">📢</div>
+          <div class="empty-title">قريباً</div>
+          <div class="empty-desc">قنوات المجتمع والتحديثات هتكون متاحة هنا</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="screen" id="screen-store">
+      <div class="top-bar">
+        <h1>المتجر</h1>
+        <div class="balance-pill"><span>🪙</span><span id="storeBalance">0</span></div>
+      </div>
+      <div class="scroll">
+        <div class="store-section">
+          <h3>ألوان الأسماء</h3>
+          <div class="store-grid">
+            <div class="store-item" onclick="buyItem('نيون سماوي', 1000)">
+              <div class="store-preview fx-cyan">B7R</div>
+              <div class="store-name">نيون سماوي</div>
+              <div class="store-price">1,000 🪙</div>
+              <button class="store-buy">شراء</button>
+            </div>
+            <div class="store-item" onclick="buyItem('توهج ذهبي', 1500)">
+              <div class="store-preview fx-gold">B7R</div>
+              <div class="store-name">توهج ذهبي</div>
+              <div class="store-price">1,500 🪙</div>
+              <button class="store-buy">شراء</button>
+            </div>
+            <div class="store-item" onclick="buyItem('شفق قطبي', 2500)">
+              <div class="store-preview fx-aurora">B7R</div>
+              <div class="store-name">شفق قطبي</div>
+              <div class="store-price">2,500 🪙</div>
+              <button class="store-buy">شراء</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="screen" id="screen-profile">
+      <div class="top-bar">
+        <h1>حسابي</h1>
+      </div>
+      <div class="scroll">
+        <div class="profile-hero">
+          <div class="profile-cover"></div>
+          <div class="profile-body">
+            <div class="profile-head">
+              <div class="avatar-wrapper" id="myAvatarWrapper">
+                <div class="avatar-ring"></div>
+                <img class="avatar-img" id="myAvatarImg" src="" alt="">
+                <div class="star star-1">✦</div>
+                <div class="star star-2">✦</div>
+              </div>
+              <div class="profile-info">
+                <div class="name-container">
+                  <div class="name-text" id="myName">B7R</div>
+                  <div class="name-shine" id="myNameShine">B7R</div>
+                </div>
+                <div class="username" id="myUsername">@b7r</div>
+                <div class="role-chip" id="myRole">Member</div>
+              </div>
+            </div>
+            <div class="bio-block">
+              <span class="bio-label">Bio</span>
+              <span id="myBio">لا يوجد بايو بعد.</span>
+            </div>
+            <div class="profile-stats">
+              <div class="stat"><div class="stat-val" id="myPoints">0</div><div class="stat-lbl">نقاط</div></div>
+              <div class="stat"><div class="stat-val">0</div><div class="stat-lbl">رسالة</div></div>
+              <div class="stat"><div class="stat-val">1</div><div class="stat-lbl">يوم</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="profile-menu">
+          <div class="menu-section-title">👤 حسابي</div>
+          <button class="menu-btn" onclick="openEditProfile()">
+            <div class="menu-icon"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></div>
+            <div class="menu-text">تعديل الملف</div>
           </button>
-          <button class="icon-btn" id="sidebarClose" style="display:none;" title="Close">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          <button class="menu-btn hidden" id="adminPanelBtn" onclick="window.location.href='/mjpanel-x9k3q7'">
+            <div class="menu-icon"><svg viewBox="0 0 24 24"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg></div>
+            <div class="menu-text">لوحة الأدمن</div>
+          </button>
+          <button class="menu-btn danger" id="logoutBtn">
+            <div class="menu-icon"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></div>
+            <div class="menu-text">تسجيل الخروج</div>
           </button>
         </div>
       </div>
+    </div>
 
-      <div class="sidebar-user" id="sidebarUser"></div>
-
-      <div class="sidebar-search">
-        <input type="text" id="userSearch" placeholder="ابحث عن مستخدم..." autocomplete="off">
-      </div>
-      <div class="search-results hidden" id="searchResults"></div>
-
-      <div class="sidebar-actions">
-        <button class="sidebar-action" id="supportBotBtn" style="background: rgba(63,185,138,0.1); border: 1px solid rgba(63,185,138,0.3); color: var(--ok); margin-bottom: 0.25rem;">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73c-.6-.34-1-.99-1-1.73a2 2 0 0 1 2-2zM7.5 13a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>
-          <span>Support Bot</span>
-        </button>
-        <button class="sidebar-action" id="myProfileBtn">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-          <span>My Profile</span>
-        </button>
-        <button class="sidebar-action hidden" id="adminPanelBtn">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>
-          <span>Admin Panel</span>
-        </button>
-        <button class="sidebar-action danger" id="logoutBtn">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
-          <span>Logout</span>
-        </button>
-      </div>
-
-      <div class="sidebar-section">
-        <div class="sidebar-title">
-          <span>Online Now</span>
-          <span class="online-count" id="onlineCount">0</span>
-        </div>
-        <div class="online-list" id="onlineList"></div>
-      </div>
-    </aside>
-
-    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
-
-    <main class="chat-main">
-      <header class="chat-topbar">
-        <button class="icon-btn" id="menuBtn" title="Menu">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
-        </button>
-        <div class="topbar-title">
-          <h2>General Room</h2>
-          <span class="live-dot"></span>
-          <span class="live-text">Live</span>
-        </div>
-      </header>
-
-      <div class="chat-closed-banner hidden" id="chatClosedBanner">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:1.15rem;height:1.15rem;flex-shrink:0;">
-          <circle cx="12" cy="12" r="10"/><path d="M4.93 4.93l14.14 14.14"/>
-        </svg>
-        <span>Chat is currently closed 🛑</span>
-      </div>
-
+    <div class="screen" id="screen-chat">
+      <div class="top-bar" id="chatTopBar"></div>
+      <div class="chat-closed-banner hidden" id="chatClosedBanner">الشات مغلق حالياً 🛑</div>
       <div class="messages" id="messages"></div>
-
-      <div class="muted-banner hidden" id="mutedBanner">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:1rem;height:1rem;flex-shrink:0;">
-          <path d="M11 5L6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6"/>
-        </svg>
-        <span>You are muted — you cannot send messages</span>
-      </div>
-
-      <div class="reply-bar hidden" id="replyBar">
-        <div class="reply-content">
-          <div class="reply-label">Replying to <span id="replyName"></span></div>
-          <div class="reply-text" id="replyText"></div>
-        </div>
-        <button class="icon-btn" id="cancelReply" title="Cancel">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-        </button>
-      </div>
-
       <div class="typing-bar hidden" id="typingBar">
         <div class="typing-content" id="typingContent"></div>
       </div>
-
-      <form class="composer" id="composer">
-        <textarea id="messageInput" placeholder="Write a message..." rows="1" maxlength="2000"></textarea>
-        <button type="button" class="send-btn" id="sendBtn">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
-        </button>
-      </form>
-    </main>
-
-  </div>
-
-  <div class="view hidden" id="profileView">
-    <div class="profile-wrap" id="profileContent"></div>
-  </div>
-
-  <div class="view hidden" id="editView">
-    <div class="edit-wrap" id="editContent"></div>
-  </div>
-
-  <div class="view hidden" id="bannedView">
-    <div class="banned-screen">
-      <div class="banned-card">
-        <div class="banned-icon">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10"/><path d="M4.93 4.93l14.14 14.14"/>
-          </svg>
+      <div class="reply-bar hidden" id="replyBar">
+        <div class="reply-content">
+          <div class="reply-label">رد على <span id="replyName"></span></div>
+          <div class="reply-text" id="replyText"></div>
         </div>
-        <div class="banned-title">You have been banned</div>
-        <div class="banned-desc">
-          Your account has been banned by the administration.<br>
-          You can no longer access the chat or send messages.
-        </div>
-        <button class="banned-btn" id="requestUnbanBtn">Request Unban</button>
+        <button class="icon-btn" id="cancelReply"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div class="composer" id="composer">
+        <textarea id="messageInput" placeholder="اكتب رسالة..." rows="1" maxlength="2000"></textarea>
+        <button type="button" class="send-btn" id="sendBtn"><svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg></button>
       </div>
     </div>
+
+    <div class="screen" id="screen-bot">
+      <div class="top-bar">
+        <button class="icon-btn" onclick="switchTab('chats')"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+        <div class="header-text">
+          <div class="header-name">🤖 Support Bot</div>
+          <div class="header-sub"><span class="dot-online"></span>متاح دائماً</div>
+        </div>
+      </div>
+      <div class="scroll" style="background:var(--canvas); padding:16px;">
+        <div class="bot-welcome">
+          <div class="bot-logo">🤖</div>
+          <div class="bot-name">Support Bot</div>
+          <div class="bot-desc">أهلاً بيك! اختر الخدمة اللي محتاجها.</div>
+          <div class="bot-actions">
+            <button class="bot-action-btn" onclick="botAction('report')">
+              <div class="bot-action-icon report">🚨</div>
+              <div class="bot-action-text"><div class="bot-action-title">إبلاغ عن مشكلة</div></div>
+            </button>
+            <button class="bot-action-btn" onclick="botAction('suggest')">
+              <div class="bot-action-icon suggest">💡</div>
+              <div class="bot-action-text"><div class="bot-action-title">اقتراح</div></div>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="screen" id="screen-edit-profile">
+      <div class="top-bar">
+        <button class="icon-btn" onclick="switchTab('profile')"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+        <h1>تعديل الملف</h1>
+      </div>
+      <div class="scroll" style="padding:16px;">
+        <label class="field-label">الاسم الظاهر</label>
+        <input type="text" id="editName" class="field" maxlength="30">
+        <label class="field-label">البايو</label>
+        <textarea id="editBio" class="field" maxlength="300" rows="3"></textarea>
+        <label class="field-label">رابط الصورة (Avatar URL)</label>
+        <input type="text" id="editAvatar" class="field" placeholder="https://...">
+        <button class="btn-primary" id="saveProfileBtn" style="width:100%; margin-top:16px;">حفظ التغييرات</button>
+      </div>
+    </div>
+
   </div>
 
-  <div class="toast" id="toast"></div>
-  <script src="https://cdn.ably.com/lib/ably.min-2.js"></script>
-  <script src="/chat.js"></script>
+  <nav class="bottom-nav" id="bottomNav">
+    <button class="tab-btn active" data-tab="chats" onclick="switchTab('chats')">
+      <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <span>المحادثات</span>
+    </button>
+    <button class="tab-btn" data-tab="channels" onclick="switchTab('channels')">
+      <svg viewBox="0 0 24 24"><path d="M3 11l19-9-9 19-2-8-8-2z"/></svg>
+      <span>القنوات</span>
+    </button>
+    <button class="tab-btn" data-tab="store" onclick="switchTab('store')">
+      <svg viewBox="0 0 24 24"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+      <span>المتجر</span>
+    </button>
+    <button class="tab-btn" data-tab="profile" onclick="switchTab('profile')">
+      <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      <span>حسابي</span>
+    </button>
+  </nav>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="https://cdn.ably.com/lib/ably.min-2.js"></script>
+<script src="/chat.js"></script>
 </body>
-        </html>
+                                                                </html>
