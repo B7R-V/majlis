@@ -1,18 +1,42 @@
 const $ = (s, el = document) => el.querySelector(s);
-const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
 
 const token = localStorage.getItem('majlis_token');
-if (!token) { window.location.replace('/'); throw new Error('No token'); }
+if (!token) {
+  window.location.replace('/');
+  throw new Error('No token');
+}
 
-let ownedParsed = [];
+let me = null;
 try {
-  const raw = JSON.parse(localStorage.getItem('majlis_user') || '{}');
-  if (raw.owned_items) ownedParsed = JSON.parse(raw.owned_items || '[]');
-} catch (e) { ownedParsed = []; }
+  const stored = localStorage.getItem('majlis_user');
+  if (stored) {
+    const parsed = JSON.parse(stored);
+    if (parsed && parsed.id) me = parsed;
+  }
+} catch (e) {
+  me = null;
+}
+
+if (!me) {
+  localStorage.clear();
+  window.location.replace('/');
+  throw new Error('No user');
+}
+
+const STORE_ITEMS = [
+  { id: 'nc-cyan', type: 'name', name: 'نيون سماوي', price: 1000, cls: 'fx-cyan' },
+  { id: 'nc-gold', type: 'name', name: 'توهج ذهبي', price: 1500, cls: 'fx-gold' },
+  { id: 'nc-fire', type: 'name', name: 'توهج ناري', price: 1200, cls: 'fx-fire' },
+  { id: 'nc-purple', type: 'name', name: 'توهج بنفسجي', price: 1800, cls: 'fx-purple' },
+  { id: 'nc-aurora', type: 'name', name: 'شفق قطبي', price: 2500, cls: 'fx-aurora' },
+  { id: 'fr-cyan', type: 'frame', name: 'برواز نيون', price: 800, cls: 'frame-cyan' },
+  { id: 'fr-gold', type: 'frame', name: 'برواز ذهبي', price: 1000, cls: 'frame-gold' }
+];
 
 const state = {
-  me: JSON.parse(localStorage.getItem('majlis_user') || '{}'),
-  ownedItems: ownedParsed,
+  me: me,
+  ownedItems: [],
   activeScreen: 'chats',
   activeChat: null,
   messages: new Map(),
@@ -29,56 +53,33 @@ const state = {
   myTypingTimer: null,
   botFlow: null,
   pollInterval: null,
-  searchTimer: null,
+  searchTimeout: null,
   starInterval: null,
-  viewedUserId: null
+  viewedUserId: null,
+  isSending: false
 };
 
-if (!state.me.id) { localStorage.clear(); window.location.replace('/'); throw new Error('No user'); }
-
-const STORE_ITEMS = [
-  { id: 'nc-cyan', type: 'name', name: 'نيون سماوي', price: 1000, cls: 'fx-cyan' },
-  { id: 'nc-gold', type: 'name', name: 'توهج ذهبي', price: 1500, cls: 'fx-gold' },
-  { id: 'nc-fire', type: 'name', name: 'توهج ناري', price: 1200, cls: 'fx-fire' },
-  { id: 'nc-purple', type: 'name', name: 'توهج بنفسجي', price: 1800, cls: 'fx-purple' },
-  { id: 'nc-aurora', type: 'name', name: 'شفق قطبي', price: 2500, cls: 'fx-aurora' },
-  { id: 'fr-cyan', type: 'frame', name: 'برواز نيون', price: 800, cls: 'frame-cyan' },
-  { id: 'fr-gold', type: 'frame', name: 'برواز ذهبي', price: 1000, cls: 'frame-gold' }
-];
-
-const api = (path, opts = {}) => fetch(path, {
-  ...opts,
-  headers: {
-    'Content-Type': 'application/json',
-    Authorization: 'Bearer ' + token,
-    ...(opts.headers || {})
+function parseOwnedItems(raw) {
+  try {
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
   }
-}).then(async (r) => {
-  const data = await r.json().catch(() => ({}));
-  if (r.status === 401) { localStorage.clear(); window.location.replace('/'); throw new Error('Session expired'); }
-  if (!r.ok || !data.ok) throw new Error(data.error || 'API Error');
-  return data;
-});
-
-function escapeHTML(str) {
-  if (!str) return '';
-  return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 }
 
-function formatTime(ts) {
-  return new Date(ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+state.ownedItems = parseOwnedItems(state.me.owned_items);
+
+function saveMe() {
+  try {
+    localStorage.setItem('majlis_user', JSON.stringify(state.me));
+  } catch (e) {}
 }
 
-function formatDate(ts) {
-  return new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
-function daysSince(ts) {
-  return Math.max(1, Math.floor((Date.now() - ts) / 86400000));
-}
-
-function getItemById(id) {
-  return STORE_ITEMS.find(i => i.id === id);
+function getItemById(itemId) {
+  if (!itemId) return null;
+  return STORE_ITEMS.find(i => i.id === itemId) || null;
 }
 
 function getUserAvatar(user) {
@@ -87,111 +88,264 @@ function getUserAvatar(user) {
   return 'https://api.dicebear.com/7.x/avataaars/svg?seed=' + (user.username || 'user');
 }
 
-function saveMe() {
-  localStorage.setItem('majlis_user', JSON.stringify(state.me));
+function getBotAvatar() {
+  return 'https://api.dicebear.com/7.x/bottts/svg?seed=support';
 }
 
+function escapeHTML(s) {
+  if (!s) return '';
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[c]));
+}
+
+function formatTime(ts) {
+  if (!ts) return '';
+  return new Date(ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatDate(ts) {
+  if (!ts) return '';
+  return new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function daysSince(ts) {
+  if (!ts) return 1;
+  return Math.max(1, Math.floor((Date.now() - ts) / 86400000));
+}
+
+function getRoleLabel(role) {
+  if (role === 'owner') return 'Owner';
+  if (role === 'admin') return 'Admin';
+  return 'Member';
+}
+
+function generateLocalId(prefix) {
+  return (prefix || 'id') + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+}
+
+const api = (path, opts = {}) => {
+  return fetch(path, {
+    ...opts,
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer ' + token,
+      ...(opts.headers || {})
+    }
+  }).then(async (r) => {
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 401) {
+      localStorage.clear();
+      window.location.replace('/');
+      throw new Error('Session expired');
+    }
+    if (r.status === 403 && data.error === 'You are banned') {
+      localStorage.clear();
+      window.location.replace('/');
+      throw new Error('Banned');
+    }
+    if (!r.ok || !data.ok) {
+      throw new Error(data.error || 'API Error');
+    }
+    return data;
+  });
+};
+
 const toastEl = $('#toast');
-let toastTimer;
+let toastTimer = null;
 function toast(msg, type = 'ok') {
   if (!toastEl) return;
   clearTimeout(toastTimer);
   toastEl.textContent = msg;
   toastEl.className = 'toast show ' + type;
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2500);
+  toastTimer = setTimeout(() => {
+    toastEl.classList.remove('show');
+  }, 2800);
 }
 
 function updatePointsUI() {
-  const pts = Number(state.me.points || 0).toLocaleString();
-  if ($('#storeBalance')) $('#storeBalance').textContent = pts;
-  const mp = $('#myPoints');
-  if (mp) mp.textContent = pts;
+  const formatted = Number(state.me.points || 0).toLocaleString('en-US');
+  const storeBal = $('#storeBalance');
+  if (storeBal) storeBal.textContent = formatted;
+  const myPts = $('#myPoints');
+  if (myPts) myPts.textContent = formatted;
 }
 
-function updateAvatarWithColor(el, user) {
-  if (!el) return;
-  const avatar = getUserAvatar(user);
-  const frame = user.avatar_frame ? getItemById(user.avatar_frame) : null;
-  if (frame && frame.cls && frame.type === 'frame') {
-    el.className = 'avatar-img ' + frame.cls;
-  } else {
-    el.className = 'avatar-img';
+function startStars() {
+  stopStars();
+  let toggle = true;
+  const s1 = $('.star-1');
+  const s2 = $('.star-2');
+  if (!s1 || !s2) return;
+  s1.classList.add('show');
+  state.starInterval = setInterval(() => {
+    if (state.activeScreen !== 'profile') return;
+    const star1 = $('.star-1');
+    const star2 = $('.star-2');
+    if (star1 && star2) {
+      star1.classList.toggle('show', toggle);
+      star2.classList.toggle('show', !toggle);
+      toggle = !toggle;
+    }
+  }, 2000);
+}
+
+function stopStars() {
+  if (state.starInterval) {
+    clearInterval(state.starInterval);
+    state.starInterval = null;
   }
-  el.src = avatar;
-}
-
-function getStarHTML(role) {
-  return '';
-}
-
-function getRoleLabel(role) {
-  return { owner: 'Owner', admin: 'Admin', user: 'Member' }[role] || 'Member';
 }
 
 function switchTab(tab) {
-  if (state.pollInterval) { clearInterval(state.pollInterval); state.pollInterval = null; }
+  if (state.pollInterval) {
+    clearInterval(state.pollInterval);
+    state.pollInterval = null;
+  }
   stopStars();
-  
   state.activeScreen = tab;
   $$('.screen').forEach(s => s.classList.remove('active'));
   const target = $('#screen-' + tab);
   if (target) target.classList.add('active');
-  $$('.tab-btn').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
-  
+  $$('.tab-btn').forEach(t => {
+    t.classList.toggle('active', t.dataset.tab === tab);
+  });
   const nav = $('#bottomNav');
   if (nav) nav.style.display = 'flex';
-  
-  if (tab === 'profile') {
+  if (tab === 'chats') {
+    renderChatsScreen();
+  } else if (tab === 'profile') {
     renderProfileScreen();
   } else if (tab === 'store') {
     renderStoreScreen();
   }
 }
 
+function switchTabDirect(tab) {
+  if (state.pollInterval) {
+    clearInterval(state.pollInterval);
+    state.pollInterval = null;
+  }
+  stopStars();
+  state.activeScreen = tab;
+  $$('.screen').forEach(s => s.classList.remove('active'));
+  const target = $('#screen-' + tab);
+  if (target) target.classList.add('active');
+  const nav = $('#bottomNav');
+  if (nav) nav.style.display = 'flex';
+  $$('.tab-btn').forEach(t => t.classList.remove('active'));
+}
+
 function openChat(type) {
+  if (state.pollInterval) {
+    clearInterval(state.pollInterval);
+    state.pollInterval = null;
+  }
   state.activeScreen = 'chat';
   state.activeChat = type;
-  state.messages.clear();
+  state.messages = new Map();
   state.lastTimestamp = 0;
   state.replyTarget = null;
   state.botFlow = null;
+  state.typingUsers = new Map();
   
   $$('.screen').forEach(s => s.classList.remove('active'));
-  $('#screen-chat').classList.add('active');
-  $('#bottomNav').style.display = 'none';
+  const chatScreen = $('#screen-chat');
+  if (chatScreen) chatScreen.classList.add('active');
+  
+  const nav = $('#bottomNav');
+  if (nav) nav.style.display = 'none';
   
   const isBot = type === 'bot';
-  const iconHTML = isBot
-    ? '<div class="item-avatar bot" style="width:36px;height:36px;font-size:20px;">🤖</div>'
-    : '<div class="item-avatar group" style="width:36px;height:36px;font-size:16px;">#</div>';
-  
-  $('#chatTopBar').innerHTML = `
+  const headerHTML = `
     <button class="icon-btn" onclick="switchTab('chats')">
       <svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
     </button>
-    ${iconHTML}
+    ${isBot
+      ? '<div class="item-avatar bot" style="width:38px;height:38px;font-size:20px;">🤖</div>'
+      : '<div class="item-avatar group" style="width:38px;height:38px;font-size:18px;">#</div>'}
     <div class="header-text">
       <div class="header-name">${isBot ? 'Support Bot' : 'الشات العام'}</div>
-      <div class="header-sub"><span class="dot-online"></span> ${isBot ? 'متاح دائماً' : 'متصل الآن'}</div>
+      <div class="header-sub">
+        <span class="dot-online"></span>
+        ${isBot ? 'متاح دائماً' : 'متصل الآن'}
+      </div>
     </div>
   `;
+  const topBar = $('#chatTopBar');
+  if (topBar) topBar.innerHTML = headerHTML;
   
-  $('#messages').innerHTML = '';
-  $('#messageInput').value = '';
-  $('#replyBar').classList.add('hidden');
-  $('#chatClosedBanner').classList.add('hidden');
-  $('#typingBar').classList.add('hidden');
+  const messagesEl = $('#messages');
+  if (messagesEl) messagesEl.innerHTML = '';
+  
+  const inputEl = $('#messageInput');
+  if (inputEl) {
+    inputEl.value = '';
+    inputEl.style.height = 'auto';
+    inputEl.disabled = false;
+    inputEl.placeholder = 'اكتب رسالة...';
+  }
+  
+  const sendBtn = $('#sendBtn');
+  if (sendBtn) sendBtn.disabled = false;
+  
+  const replyBar = $('#replyBar');
+  if (replyBar) replyBar.classList.add('hidden');
+  
+  const closedBanner = $('#chatClosedBanner');
+  if (closedBanner) closedBanner.classList.add('hidden');
+  
+  const typingBar = $('#typingBar');
+  if (typingBar) typingBar.classList.add('hidden');
   
   if (isBot) {
     initBotChat();
   } else {
     loadMessages();
-    if (state.pollInterval) clearInterval(state.pollInterval);
-    state.pollInterval = setInterval(loadMessages, 15000);
+    state.pollInterval = setInterval(() => {
+      loadMessages();
+    }, 15000);
   }
 }
 
-function renderMessage(m, isBotMsg = false) {
+function renderChatsScreen() {
+  const listEl = $('#chatsList');
+  if (!listEl) return;
+  listEl.innerHTML = `
+    <div class="item" onclick="openChat('bot')">
+      <div class="item-avatar bot">🤖</div>
+      <div class="item-content">
+        <div class="item-row-1">
+          <span class="item-name">Support Bot <span class="bot-tag">BOT</span></span>
+          <span class="item-time">الآن</span>
+        </div>
+        <div class="item-row-2">
+          <span class="item-preview">متاح للمساعدة والإبلاغ</span>
+        </div>
+      </div>
+    </div>
+    <div class="item" onclick="openChat('general')">
+      <div class="item-avatar group">#</div>
+      <div class="item-content">
+        <div class="item-row-1">
+          <span class="item-name">الشات العام <span class="channel-tag">جروب</span></span>
+          <span class="item-time">الآن</span>
+        </div>
+        <div class="item-row-2">
+          <span class="item-preview">اضغط للدخول للمحادثة</span>
+        </div>
+      </div>
+    </div>
+    <div id="dmsList"></div>
+  `;
+}
+
+function renderMessage(m, isBotMsg) {
+  if (!m || !m.id) return;
   if (state.messages.has(m.id)) return;
   
   const isOwn = !isBotMsg && m.user_id === state.me.id;
@@ -203,44 +357,42 @@ function renderMessage(m, isBotMsg = false) {
   let authorHTML = '';
   
   if (!isOwn) {
-    const avatarSrc = isBotMsg
-      ? 'https://api.dicebear.com/7.x/bottts/svg?seed=support'
-      : getUserAvatar(m);
-    const frameCls = !isBotMsg && m.avatar_frame ? (getItemById(m.avatar_frame)?.cls || '') : '';
+    const avatarSrc = isBotMsg ? getBotAvatar() : getUserAvatar(m);
+    const frameCls = (!isBotMsg && m.avatar_frame) ? (getItemById(m.avatar_frame)?.cls || '') : '';
     avatarHTML = `<div class="msg-avatar ${frameCls}"><img src="${escapeHTML(avatarSrc)}" alt=""></div>`;
     
     if (!isBotMsg) {
-      const nameColorCls = m.name_color ? (getItemById(m.name_color)?.cls || '') : '';
-      authorHTML = `<div class="msg-author ${nameColorCls}" onclick="viewUserProfile('${m.user_id}')">${escapeHTML(m.display_name || m.username)}</div>`;
+      const colorCls = m.name_color ? (getItemById(m.name_color)?.cls || '') : '';
+      authorHTML = `<div class="msg-author ${colorCls}" onclick="viewUserProfile('${m.user_id}')">${escapeHTML(m.display_name || m.username || 'User')}</div>`;
     } else {
-      authorHTML = '<div class="msg-author" style="color:var(--ok)">Support Bot</div>';
+      authorHTML = `<div class="msg-author" style="color:var(--ok)">Support Bot</div>`;
     }
   }
   
   let replyHTML = '';
   if (m.reply_to && state.messages.has(m.reply_to)) {
-    const p = state.messages.get(m.reply_to);
+    const parent = state.messages.get(m.reply_to);
     replyHTML = `
-      <div class="msg-reply-preview" onclick="scrollToMsg('${p.id}')">
-        <span class="rp-name">${escapeHTML(p.display_name || p.username || 'Bot')}</span>
-        <span class="rp-text">${escapeHTML(p.content || '')}</span>
+      <div class="msg-reply-preview" onclick="scrollToMsg('${parent.id}')">
+        <span class="rp-name">${escapeHTML(parent.display_name || parent.username || 'User')}</span>
+        <span class="rp-text">${escapeHTML(parent.content || '')}</span>
       </div>
     `;
   }
   
   let buttonsHTML = '';
-  if (m.buttons && m.buttons.length > 0) {
-    buttonsHTML = '<div class="bot-inline-buttons" style="display:flex;flex-direction:column;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">';
-    buttonsHTML += m.buttons.map(b =>
-      `<button class="bot-action-btn" onclick="handleBotButton('${b.action}', '${m.id}')" style="margin:0;">
-        <div class="bot-action-icon">${b.icon}</div>
-        <div class="bot-action-title">${b.text}</div>
-      </button>`
-    ).join('');
+  if (m.buttons && Array.isArray(m.buttons) && m.buttons.length > 0) {
+    buttonsHTML = '<div style="display:flex;flex-direction:column;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">';
+    m.buttons.forEach(b => {
+      buttonsHTML += `<button class="bot-action-btn" onclick="handleBotButton('${b.action}', '${m.id}')" style="margin:0;">
+        <div class="bot-action-icon">${b.icon || ''}</div>
+        <div class="bot-action-title">${escapeHTML(b.text)}</div>
+      </button>`;
+    });
     buttonsHTML += '</div>';
   }
-
-  const contentHTML = escapeHTML(m.content).replace(/\n/g, '<br>');
+  
+  const contentHTML = escapeHTML(m.content || '').replace(/\n/g, '<br>');
   const clickAttr = (!isBotMsg) ? `onclick="setReply('${m.id}')"` : '';
   
   el.innerHTML = `
@@ -256,80 +408,87 @@ function renderMessage(m, isBotMsg = false) {
     </div>
   `;
   
-  $('#messages').appendChild(el);
+  const container = $('#messages');
+  if (container) container.appendChild(el);
   state.messages.set(m.id, m);
   
-  setTimeout(() => {
-    const box = $('#messages');
-    box.scrollTop = box.scrollHeight;
-  }, 30);
+  requestAnimationFrame(() => {
+    if (!container) return;
+    container.scrollTop = container.scrollHeight;
+  });
 }
 
 function scrollToMsg(id) {
-  const el = document.querySelector(`.msg[data-id="${id}"]`);
-  if (el) {
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    const bubble = el.querySelector('.msg-bubble');
-    if (bubble) {
-      bubble.style.transition = 'background 0.3s';
-      bubble.style.background = 'var(--accent-glow)';
-      setTimeout(() => bubble.style.background = '', 1000);
-    }
+  const el = document.querySelector('.msg[data-id="' + id + '"]');
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const bubble = el.querySelector('.msg-bubble');
+  if (bubble) {
+    bubble.style.transition = 'background 0.4s';
+    bubble.style.background = 'var(--accent-glow)';
+    setTimeout(() => { bubble.style.background = ''; }, 1200);
   }
 }
 
 async function loadMessages() {
-  if (state.activeScreen !== 'chat' || state.activeChat !== 'general') return;
+  if (state.activeScreen !== 'chat') return;
+  if (state.activeChat !== 'general') return;
   
   try {
     const url = state.lastTimestamp > 0
-      ? `/api/messages?after=${state.lastTimestamp}`
-      : `/api/messages?limit=50`;
+      ? '/api/messages?after=' + state.lastTimestamp
+      : '/api/messages?limit=50';
     const data = await api(url);
     
     state.chatOpen = data.chat_open;
-    $('#chatClosedBanner').classList.toggle('hidden', state.chatOpen);
+    const closedBanner = $('#chatClosedBanner');
+    if (closedBanner) closedBanner.classList.toggle('hidden', state.chatOpen);
     
+    const inputEl = $('#messageInput');
+    const sendBtn = $('#sendBtn');
     if (!state.chatOpen) {
-      $('#messageInput').disabled = true;
-      $('#sendBtn').disabled = true;
-    } else {
-      if (!state.me.muted) {
-        $('#messageInput').disabled = false;
-        $('#sendBtn').disabled = false;
-      }
+      if (inputEl) inputEl.disabled = true;
+      if (sendBtn) sendBtn.disabled = true;
+    } else if (!state.me.muted) {
+      if (inputEl) inputEl.disabled = false;
+      if (sendBtn) sendBtn.disabled = false;
     }
     
-    if (!data.messages || !data.messages.length) return;
+    if (!data.messages || data.messages.length === 0) return;
     
     if (state.lastTimestamp === 0) {
-      $('#messages').innerHTML = '';
-      state.messages.clear();
+      const container = $('#messages');
+      if (container) container.innerHTML = '';
+      state.messages = new Map();
     }
     
-    data.messages.forEach(m => renderMessage(m));
+    data.messages.forEach(m => renderMessage(m, false));
     
     if (data.messages.length > 0) {
       state.lastTimestamp = data.messages[data.messages.length - 1].created_at;
     }
   } catch (e) {
-    console.error('Load messages:', e);
+    if (e.message !== 'Banned') console.error('Load messages:', e.message);
   }
 }
 
 async function sendMessage() {
-  const content = $('#messageInput').value.trim();
+  if (state.isSending) return;
+  const inputEl = $('#messageInput');
+  if (!inputEl) return;
+  const content = inputEl.value.trim();
   if (!content) return;
   
   if (state.activeChat === 'bot') {
     return handleBotMessage(content);
   }
   
-  if (state.me.muted) { toast('أنت مكتوم', 'bad'); return; }
-  if (!state.chatOpen) { toast('الشات مغلق', 'bad'); return; }
+  if (state.me.muted) { toast('أنت مكتوم ولا يمكنك الإرسال', 'bad'); return; }
+  if (!state.chatOpen) { toast('الشات مغلق حالياً', 'bad'); return; }
   
-  const btn = $('#sendBtn');
-  btn.disabled = true;
+  state.isSending = true;
+  const sendBtn = $('#sendBtn');
+  if (sendBtn) sendBtn.disabled = true;
   
   try {
     const body = { content };
@@ -337,13 +496,13 @@ async function sendMessage() {
     
     const data = await api('/api/messages', { method: 'POST', body: JSON.stringify(body) });
     
-    $('#messageInput').value = '';
-    $('#messageInput').style.height = 'auto';
+    inputEl.value = '';
+    inputEl.style.height = 'auto';
     cancelReply();
+    stopLocalTyping();
+    renderMessage(data.message, false);
     
-    renderMessage(data.message);
-    
-    if (data.new_points !== undefined) {
+    if (data.new_points !== undefined && data.new_points !== null) {
       state.me.points = data.new_points;
       saveMe();
       updatePointsUI();
@@ -355,7 +514,8 @@ async function sendMessage() {
   } catch (e) {
     toast(e.message, 'bad');
   } finally {
-    btn.disabled = false;
+    state.isSending = false;
+    if (sendBtn) sendBtn.disabled = false;
   }
 }
 
@@ -364,21 +524,27 @@ function setReply(id) {
   const m = state.messages.get(id);
   if (!m) return;
   state.replyTarget = m;
-  $('#replyName').textContent = m.display_name || m.username;
-  $('#replyText').textContent = m.content;
-  $('#replyBar').classList.remove('hidden');
-  $('#messageInput').focus();
+  const nameEl = $('#replyName');
+  const textEl = $('#replyText');
+  const barEl = $('#replyBar');
+  if (nameEl) nameEl.textContent = m.display_name || m.username || 'User';
+  if (textEl) textEl.textContent = m.content || '';
+  if (barEl) barEl.classList.remove('hidden');
+  const inputEl = $('#messageInput');
+  if (inputEl) inputEl.focus();
 }
 
 function cancelReply() {
   state.replyTarget = null;
-  $('#replyBar').classList.add('hidden');
+  const barEl = $('#replyBar');
+  if (barEl) barEl.classList.add('hidden');
 }
 
 function initBotChat() {
-  $('#messages').innerHTML = '';
+  const container = $('#messages');
+  if (container) container.innerHTML = '';
   
-  const welcomeMsg = {
+  const welcome = {
     id: 'bot-welcome-' + Date.now(),
     user_id: 'bot',
     content: 'أهلاً بيك يا ' + (state.me.display_name || state.me.username) + '! 👋\nأنا Support Bot. إزاي أقدر أساعدك النهارده؟',
@@ -389,7 +555,7 @@ function initBotChat() {
       { text: 'أسئلة شائعة', icon: '❓', action: 'faq' }
     ]
   };
-  renderMessage(welcomeMsg, true);
+  renderMessage(welcome, true);
 }
 
 function handleBotButton(action, msgId) {
@@ -399,13 +565,20 @@ function handleBotButton(action, msgId) {
     faq: 'أسئلة شائعة',
     faq_points: 'كيف أكسب نقاط؟',
     faq_username: 'إزاي أغير اسمي؟',
-    faq_verify: 'إزاي أتوثق؟',
+    faq_tickets: 'إزاي أشوف تذاكراتي؟',
     back: 'رجوع للقائمة'
   };
   
-  const fakeMsg = { id: 'u-' + Date.now(), user_id: state.me.id, content: labels[action] || action, created_at: Date.now() };
+  const fakeMsg = {
+    id: generateLocalId('u'),
+    user_id: state.me.id,
+    content: labels[action] || action,
+    created_at: Date.now()
+  };
   renderMessage(fakeMsg, true);
-  $('#messageInput').value = '';
+  
+  const inputEl = $('#messageInput');
+  if (inputEl) inputEl.value = '';
   
   setTimeout(() => {
     if (action === 'report') {
@@ -418,6 +591,7 @@ function handleBotButton(action, msgId) {
       botReply('اختار السؤال اللي محتاج مساعدة فيه:', true, [
         { text: 'كيف أكسب نقاط؟', icon: '🪙', action: 'faq_points' },
         { text: 'إزاي أغير اسمي؟', icon: '✏️', action: 'faq_username' },
+        { text: 'إزاي أشوف تذاكراتي؟', icon: '🎫', action: 'faq_tickets' },
         { text: 'رجوع', icon: '⬅️', action: 'back' }
       ]);
     } else if (action === 'faq_points') {
@@ -426,17 +600,27 @@ function handleBotButton(action, msgId) {
     } else if (action === 'faq_username') {
       state.botFlow = null;
       botReply('✏️ إزاي أغير اسمي؟\n\n• روح لتاب "حسابي"\n• اضغط "تعديل الملف"\n• غيّر الاسم واضغط "حفظ"');
+    } else if (action === 'faq_tickets') {
+      state.botFlow = null;
+      botReply('🎫 إزاي أشوف تذاكراتي؟\n\nروح لتاب "حسابي" → "تذاكراتي"\nهتلاقي كل تذاكرك وحالتها.');
     } else if (action === 'back') {
       state.botFlow = null;
       initBotChat();
     }
-  }, 500);
+  }, 400);
 }
 
 async function handleBotMessage(text) {
-  const userMsg = { id: 'u-' + Date.now(), user_id: state.me.id, content: text, created_at: Date.now() };
-  renderMessage(userMsg, true);
-  $('#messageInput').value = '';
+  const fakeMsg = {
+    id: generateLocalId('u'),
+    user_id: state.me.id,
+    content: text,
+    created_at: Date.now()
+  };
+  renderMessage(fakeMsg, true);
+  
+  const inputEl = $('#messageInput');
+  if (inputEl) inputEl.value = '';
   
   if (state.botFlow === 'report' || state.botFlow === 'suggest') {
     const type = state.botFlow === 'report' ? 'report' : 'suggestion';
@@ -450,7 +634,9 @@ async function handleBotMessage(text) {
         botReply('✅ تم استلام رسالتك بنجاح!\nرقم التذكرة: ' + res.ticket_id + '\nهنرد عليك في أقرب وقت. شكراً لمساعدتك! 🙏');
       }, 800);
     } catch (e) {
-      setTimeout(() => botReply('حصل خطأ في إرسال التذكرة. جرب تاني.', false, null, 'bad'), 800);
+      setTimeout(() => {
+        botReply('حصل خطأ في إرسال التذكرة. جرب تاني.');
+      }, 800);
     }
   } else {
     setTimeout(() => {
@@ -462,13 +648,13 @@ async function handleBotMessage(text) {
   }
 }
 
-function botReply(text, withButtons = false, buttons = null, type = 'normal') {
-  const typingId = 'typing-bot-' + Date.now();
+function botReply(text, withButtons, buttons) {
+  const typingId = generateLocalId('typing-bot');
   const typingEl = document.createElement('div');
   typingEl.id = typingId;
   typingEl.className = 'msg other';
   typingEl.innerHTML = `
-    <div class="msg-avatar"><img src="https://api.dicebear.com/7.x/bottts/svg?seed=support"></div>
+    <div class="msg-avatar"><img src="${getBotAvatar()}" alt=""></div>
     <div class="msg-body">
       <div class="msg-author" style="color:var(--ok)">Support Bot</div>
       <div class="msg-bubble">
@@ -476,43 +662,50 @@ function botReply(text, withButtons = false, buttons = null, type = 'normal') {
       </div>
     </div>
   `;
-  $('#messages').appendChild(typingEl);
-  $('#messages').scrollTop = $('#messages').scrollHeight;
+  
+  const container = $('#messages');
+  if (container) {
+    container.appendChild(typingEl);
+    container.scrollTop = container.scrollHeight;
+  }
   
   setTimeout(() => {
     const te = document.getElementById(typingId);
     if (te) te.remove();
     
     const msg = {
-      id: 'b-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+      id: generateLocalId('b'),
       user_id: 'bot',
       content: text,
       created_at: Date.now(),
       buttons: withButtons ? buttons : null
     };
     renderMessage(msg, true);
-  }, 1200);
+  }, 1100);
 }
 
 async function viewUserProfile(userId) {
   if (!userId) return;
   if (userId === state.me.id) {
-    return switchTab('profile');
+    switchTab('profile');
+    return;
   }
+  
   try {
     const data = await api('/api/users?id=' + encodeURIComponent(userId));
     const u = data.user;
     state.viewedUserId = userId;
     
-    let owned = [];
-    try { owned = JSON.parse(u.owned_items || '[]'); } catch (e) { owned = []; }
-    
+    const owned = parseOwnedItems(u.owned_items);
     const avatar = getUserAvatar(u);
     const nameCls = u.name_color ? (getItemById(u.name_color)?.cls || '') : '';
     const frameCls = u.avatar_frame ? (getItemById(u.avatar_frame)?.cls || '') : '';
     const days = daysSince(u.created_at);
     
-    $('#userProfileContent').innerHTML = `
+    const content = $('#userProfileContent');
+    if (!content) return;
+    
+    content.innerHTML = `
       <div class="profile-hero">
         <div class="profile-cover"></div>
         <div class="profile-body">
@@ -535,9 +728,18 @@ async function viewUserProfile(userId) {
             ${u.bio ? escapeHTML(u.bio) : 'لا يوجد بايو بعد.'}
           </div>
           <div class="profile-stats">
-            <div class="stat"><div class="stat-val">${Number(u.points || 0).toLocaleString()}</div><div class="stat-lbl">نقاط</div></div>
-            <div class="stat"><div class="stat-val">${days}</div><div class="stat-lbl">يوم</div></div>
-            <div class="stat"><div class="stat-val">${owned.length}</div><div class="stat-lbl">مشتريات</div></div>
+            <div class="stat">
+              <div class="stat-val">${Number(u.points || 0).toLocaleString()}</div>
+              <div class="stat-lbl">نقاط</div>
+            </div>
+            <div class="stat">
+              <div class="stat-val">${days}</div>
+              <div class="stat-lbl">يوم</div>
+            </div>
+            <div class="stat">
+              <div class="stat-val">${owned.length}</div>
+              <div class="stat-lbl">مشتريات</div>
+            </div>
           </div>
         </div>
       </div>
@@ -546,15 +748,6 @@ async function viewUserProfile(userId) {
   } catch (e) {
     toast(e.message, 'bad');
   }
-}
-
-function switchTabDirect(tab) {
-  state.activeScreen = tab;
-  $$('.screen').forEach(s => s.classList.remove('active'));
-  const target = $('#screen-' + tab);
-  if (target) target.classList.add('active');
-  $('#bottomNav').style.display = 'flex';
-  $$('.tab-btn').forEach(t => t.classList.remove('active'));
 }
 
 async function initAbly() {
@@ -570,14 +763,18 @@ async function initAbly() {
       },
       clientId: state.me.id
     });
-
+    
     state.chatChannel = state.ablyClient.channels.get('majlis-chat');
     await state.chatChannel.subscribe('new-message', (msg) => {
       if (state.activeChat === 'general' && !state.messages.has(msg.data.id)) {
-        const box = $('#messages');
-        const isAtBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 100;
-        renderMessage(msg.data);
-        if (isAtBottom) box.scrollTop = box.scrollHeight;
+        const container = $('#messages');
+        const wasAtBottom = container
+          ? (container.scrollHeight - container.scrollTop - container.clientHeight) < 100
+          : false;
+        renderMessage(msg.data, false);
+        if (wasAtBottom && container) {
+          container.scrollTop = container.scrollHeight;
+        }
       }
     });
     
@@ -596,31 +793,39 @@ async function initAbly() {
       state.typingUsers.delete(msg.data.user_id);
       renderTypingIndicator();
     });
-
+    
     state.settingsChannel = state.ablyClient.channels.get('majlis-settings');
     state.settingsChannel.subscribe('chat-toggle', (msg) => {
       state.chatOpen = msg.data.chatOpen;
       if (state.activeChat === 'general') {
-        $('#chatClosedBanner').classList.toggle('hidden', state.chatOpen);
+        const closedBanner = $('#chatClosedBanner');
+        if (closedBanner) closedBanner.classList.toggle('hidden', state.chatOpen);
         toast(state.chatOpen ? 'تم فتح الشات' : 'تم إغلاق الشات', state.chatOpen ? 'ok' : 'bad');
       }
     });
-
+    
     state.userChannel = state.ablyClient.channels.get('user-' + state.me.id);
     state.userChannel.subscribe('account-update', (msg) => {
       const ev = msg.data;
       if (ev.type === 'banned') {
         toast('تم حظرك من قبل الإدارة', 'bad');
-        setTimeout(() => { localStorage.clear(); window.location.replace('/'); }, 2000);
+        setTimeout(() => {
+          localStorage.clear();
+          window.location.replace('/');
+        }, 2000);
       }
       if (ev.type === 'muted') {
         state.me.muted = ev.value;
         saveMe();
         toast(ev.value ? 'تم كتمك' : 'تم إلغاء الكتم', ev.value ? 'bad' : 'ok');
         if (state.activeChat === 'general') {
-          $('#messageInput').disabled = ev.value;
-          $('#sendBtn').disabled = ev.value;
-          $('#messageInput').placeholder = ev.value ? 'أنت مكتوم' : 'اكتب رسالة...';
+          const inputEl = $('#messageInput');
+          const sendBtn = $('#sendBtn');
+          if (inputEl) {
+            inputEl.disabled = ev.value;
+            inputEl.placeholder = ev.value ? 'أنت مكتوم' : 'اكتب رسالة...';
+          }
+          if (sendBtn) sendBtn.disabled = ev.value;
         }
       }
       if (ev.type === 'role') {
@@ -636,24 +841,35 @@ async function initAbly() {
         toast('تمت إضافة ' + ev.value + ' نقطة 🎉', 'ok');
       }
     });
-
+    
     state.ablyConnected = true;
   } catch (e) {
-    console.error('Ably init:', e);
+    console.error('Ably init:', e.message);
   }
 }
 
 function renderTypingIndicator() {
   const names = Array.from(state.typingUsers.values()).filter(v => typeof v === 'string');
-  if (!names.length) { $('#typingBar').classList.add('hidden'); return; }
+  const typingBar = $('#typingBar');
+  if (!names.length) {
+    if (typingBar) typingBar.classList.add('hidden');
+    return;
+  }
   const text = names.length === 1 ? `${names[0]} يكتب` : `${names.length} أشخاص يكتبون`;
-  $('#typingContent').innerHTML = `<span>${escapeHTML(text)}</span><span class="typing-dots"><span></span><span></span><span></span></span>`;
-  $('#typingBar').classList.remove('hidden');
+  const content = $('#typingContent');
+  if (content) {
+    content.innerHTML = `<span>${escapeHTML(text)}</span><span class="typing-dots"><span></span><span></span><span></span></span>`;
+  }
+  if (typingBar) typingBar.classList.remove('hidden');
 }
 
 function handleLocalTyping() {
-  if (state.activeChat !== 'general' || !state.chatChannel || !state.ablyConnected) return;
-  const hasText = $('#messageInput').value.trim().length > 0;
+  if (state.activeChat !== 'general') return;
+  if (!state.chatChannel) return;
+  if (!state.ablyConnected) return;
+  const inputEl = $('#messageInput');
+  if (!inputEl) return;
+  const hasText = inputEl.value.trim().length > 0;
   
   if (!hasText && state.myTypingActive) {
     state.myTypingActive = false;
@@ -672,15 +888,29 @@ function handleLocalTyping() {
   }
 }
 
+function stopLocalTyping() {
+  if (!state.myTypingActive) return;
+  state.myTypingActive = false;
+  clearTimeout(state.myTypingTimer);
+  if (state.chatChannel && state.ablyConnected) {
+    state.chatChannel.publish('typing-stop', { user_id: state.me.id }).catch(() => {});
+  }
+}
+
 async function performSearch(query) {
   const resultsEl = $('#searchResults');
-  if (!query.trim()) { resultsEl.classList.add('hidden'); return; }
+  if (!resultsEl) return;
+  if (!query.trim()) {
+    resultsEl.classList.add('hidden');
+    resultsEl.innerHTML = '';
+    return;
+  }
   
   try {
     const data = await api('/api/users?q=' + encodeURIComponent(query));
     resultsEl.classList.remove('hidden');
     
-    if (!data.users || !data.users.length) {
+    if (!data.users || data.users.length === 0) {
       resultsEl.innerHTML = `<div style="padding:16px;text-align:center;font-size:13px;color:var(--text-3);">لا يوجد نتائج لـ "${escapeHTML(query)}"</div>`;
       return;
     }
@@ -690,17 +920,19 @@ async function performSearch(query) {
       const frameCls = u.avatar_frame ? (getItemById(u.avatar_frame)?.cls || '') : '';
       return `
         <div class="search-result-item" onclick="viewUserProfile('${u.id}')">
-          <div class="msg-avatar ${frameCls}" style="width:36px;height:36px;">
+          <div class="msg-avatar ${frameCls}" style="width:38px;height:38px;">
             <img src="${escapeHTML(avatar)}" alt="">
           </div>
           <div>
-            <div style="font-size:13px;font-weight:700;">${escapeHTML(u.display_name || u.username)}</div>
-            <div style="font-size:11px;color:var(--text-3);">@${escapeHTML(u.username)}</div>
+            <div style="font-size:13px;font-weight:800;">${escapeHTML(u.display_name || u.username)}</div>
+            <div style="font-size:11px;color:var(--text-3);font-family:var(--mono);">@${escapeHTML(u.username)}</div>
           </div>
         </div>
       `;
     }).join('');
-  } catch (e) {}
+  } catch (e) {
+    console.error('Search:', e.message);
+  }
 }
 
 async function renderProfileScreen() {
@@ -708,25 +940,27 @@ async function renderProfileScreen() {
     const data = await api('/api/users/me');
     const fresh = data.user;
     state.me = { ...state.me, ...fresh };
-    try { state.ownedItems = JSON.parse(fresh.owned_items || '[]'); } catch (e) { state.ownedItems = []; }
+    state.ownedItems = parseOwnedItems(fresh.owned_items);
     saveMe();
   } catch (e) {}
   
-  const me = state.me;
-  const avatar = getUserAvatar(me);
-  const nameCls = me.name_color ? (getItemById(me.name_color)?.cls || '') : '';
-  const frameCls = me.avatar_frame ? (getItemById(me.avatar_frame)?.cls || '') : '';
-  const days = daysSince(me.created_at || Date.now());
+  const u = state.me;
+  const avatar = getUserAvatar(u);
+  const nameCls = u.name_color ? (getItemById(u.name_color)?.cls || '') : '';
+  const frameCls = u.avatar_frame ? (getItemById(u.avatar_frame)?.cls || '') : '';
+  const days = daysSince(u.created_at || Date.now());
   
   const today = new Date().toISOString().slice(0, 10);
-  const lastCheckin = Number(me.last_checkin || 0);
+  const lastCheckin = Number(u.last_checkin || 0);
   const lastDate = lastCheckin ? new Date(lastCheckin).toISOString().slice(0, 10) : '';
   const checkedInToday = lastDate === today;
-  const streak = Number(me.streak || 0);
+  const streak = Number(u.streak || 0);
+  const isAdmin = u.isAdmin || u.role === 'admin' || u.role === 'owner';
   
-  const isAdmin = me.isAdmin || me.role === 'admin' || me.role === 'owner';
+  const content = $('#myProfileContent');
+  if (!content) return;
   
-  $('#myProfileContent').innerHTML = `
+  content.innerHTML = `
     <div class="profile-hero">
       <div class="profile-cover"></div>
       <div class="profile-body">
@@ -739,19 +973,19 @@ async function renderProfileScreen() {
           </div>
           <div class="profile-info">
             <div class="name-container">
-              <div class="name-text ${nameCls}" id="myName">${escapeHTML(me.display_name || me.username)}</div>
-              <div class="name-shine ${nameCls}" id="myNameShine">${escapeHTML(me.display_name || me.username)}</div>
+              <div class="name-text ${nameCls}" id="myName">${escapeHTML(u.display_name || u.username)}</div>
+              <div class="name-shine ${nameCls}" id="myNameShine">${escapeHTML(u.display_name || u.username)}</div>
             </div>
-            <div class="username" id="myUsername">@${escapeHTML(me.username)}</div>
-            <div class="role-chip" id="myRole">${getRoleLabel(me.role)}</div>
+            <div class="username" id="myUsername">@${escapeHTML(u.username)}</div>
+            <div class="role-chip" id="myRole">${getRoleLabel(u.role)}</div>
           </div>
         </div>
         <div class="bio-block">
           <span class="bio-label">Bio</span>
-          <span id="myBio">${me.bio ? escapeHTML(me.bio) : 'لا يوجد بايو بعد.'}</span>
+          <span id="myBio">${u.bio ? escapeHTML(u.bio) : 'لا يوجد بايو بعد.'}</span>
         </div>
         <div class="profile-stats">
-          <div class="stat"><div class="stat-val" id="myPoints">${Number(me.points || 0).toLocaleString()}</div><div class="stat-lbl">نقاط</div></div>
+          <div class="stat"><div class="stat-val" id="myPoints">${Number(u.points || 0).toLocaleString()}</div><div class="stat-lbl">نقاط</div></div>
           <div class="stat"><div class="stat-val">${days}</div><div class="stat-lbl">يوم</div></div>
           <div class="stat"><div class="stat-val">${state.ownedItems.length}</div><div class="stat-lbl">مشتريات</div></div>
         </div>
@@ -791,8 +1025,14 @@ async function renderProfileScreen() {
     </div>
   `;
   
-  $('#checkinBtn')?.addEventListener('click', handleCheckin);
-  $('#logoutBtn')?.addEventListener('click', () => { localStorage.clear(); window.location.replace('/'); });
+  const checkinBtn = $('#checkinBtn');
+  if (checkinBtn) checkinBtn.addEventListener('click', handleCheckin);
+  
+  const logoutBtn = $('#logoutBtn');
+  if (logoutBtn) logoutBtn.addEventListener('click', () => {
+    localStorage.clear();
+    window.location.replace('/');
+  });
   
   startStars();
   updatePointsUI();
@@ -801,6 +1041,7 @@ async function renderProfileScreen() {
 async function handleCheckin() {
   const btn = $('#checkinBtn');
   if (btn) btn.disabled = true;
+  
   try {
     const data = await api('/api/checkin', { method: 'POST', body: '{}' });
     state.me.streak = data.streak;
@@ -816,40 +1057,15 @@ async function handleCheckin() {
   }
 }
 
-function startStars() {
-  stopStars();
-  let toggle = true;
-  const s1 = $('.star-1');
-  const s2 = $('.star-2');
-  if (!s1 || !s2) return;
-  s1.classList.add('show');
-  state.starInterval = setInterval(() => {
-    if (state.activeScreen !== 'profile') return;
-    const star1 = $('.star-1');
-    const star2 = $('.star-2');
-    if (star1 && star2) {
-      star1.classList.toggle('show', toggle);
-      star2.classList.toggle('show', !toggle);
-      toggle = !toggle;
-    }
-  }, 2000);
-}
-
-function stopStars() {
-  if (state.starInterval) { clearInterval(state.starInterval); state.starInterval = null; }
-}
-
 function renderStoreScreen() {
   updatePointsUI();
-  
   const nameItems = STORE_ITEMS.filter(i => i.type === 'name');
   const frameItems = STORE_ITEMS.filter(i => i.type === 'frame');
   
-  function renderItem(item) {
+  const renderItem = (item) => {
     const isOwned = state.ownedItems.includes(item.id);
     const isEquipped = (item.type === 'name' && state.me.name_color === item.id) ||
                        (item.type === 'frame' && state.me.avatar_frame === item.id);
-    
     let tag = '';
     if (isEquipped) tag = '<div class="store-tag tag-equipped">مُجهز</div>';
     else if (isOwned) tag = '<div class="store-tag tag-owned">مُملوك</div>';
@@ -879,10 +1095,12 @@ function renderStoreScreen() {
         ${btn}
       </div>
     `;
-  }
+  };
   
-  $('#storeNamesGrid').innerHTML = nameItems.map(renderItem).join('');
-  $('#storeFramesGrid').innerHTML = frameItems.map(renderItem).join('');
+  const namesGrid = $('#storeNamesGrid');
+  const framesGrid = $('#storeFramesGrid');
+  if (namesGrid) namesGrid.innerHTML = nameItems.map(renderItem).join('');
+  if (framesGrid) framesGrid.innerHTML = frameItems.map(renderItem).join('');
   
   $$('#storeNamesGrid .store-item, #storeFramesGrid .store-item').forEach(el => {
     el.addEventListener('click', () => handleStoreClick(el.dataset.id));
@@ -892,17 +1110,11 @@ function renderStoreScreen() {
 async function handleStoreClick(itemId) {
   const item = getItemById(itemId);
   if (!item) return;
-  
   const isOwned = state.ownedItems.includes(item.id);
   const isEquipped = (item.type === 'name' && state.me.name_color === item.id) ||
                      (item.type === 'frame' && state.me.avatar_frame === item.id);
-  
-  if (isEquipped) {
-    return unequipItem(item);
-  }
-  if (isOwned) {
-    return equipItem(item);
-  }
+  if (isEquipped) return unequipItem(item);
+  if (isOwned) return equipItem(item);
   return buyItem(item);
 }
 
@@ -964,58 +1176,71 @@ async function unequipItem(item) {
 async function openTicketsScreen() {
   switchTabDirect('tickets');
   const container = $('#ticketsContent');
-  container.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text-3);">جاري التحميل...</div>';
+  if (container) container.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text-3);">جاري التحميل...</div>';
   
   try {
     const data = await api('/api/support/ticket');
-    if (!data.tickets || !data.tickets.length) {
-      container.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-icon">🎫</div>
-          <div class="empty-title">لا يوجد تذاكر</div>
-          <div class="empty-desc">لما تبلغ عن مشكلة أو تبعت اقتراح، هتظهر هنا</div>
-        </div>
-      `;
+    if (!data.tickets || data.tickets.length === 0) {
+      if (container) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-icon">🎫</div>
+            <div class="empty-title">لا يوجد تذاكر</div>
+            <div class="empty-desc">لما تبلغ عن مشكلة أو تبعت اقتراح، هتظهر هنا</div>
+          </div>
+        `;
+      }
       return;
     }
     
-    container.innerHTML = data.tickets.map(t => {
-      const statusCls = t.status === 'replied' ? 'status-replied' : 'status-pending';
-      const statusText = t.status === 'replied' ? '✅ تم الرد' : '⏳ معلقة';
-      const typeLabel = { report: '🚨 بلاغ', suggestion: '💡 اقتراح', message: '💬 رسالة' }[t.type] || '🎫';
-      return `
-        <div class="ticket-card">
-          <div class="ticket-header">
-            <span class="ticket-id">#${escapeHTML(t.id)}</span>
-            <span class="ticket-status ${statusCls}">${statusText}</span>
+    if (container) {
+      container.innerHTML = data.tickets.map(t => {
+        const statusCls = t.status === 'replied' ? 'status-replied' : 'status-pending';
+        const statusText = t.status === 'replied' ? '✅ تم الرد' : '⏳ معلقة';
+        const typeLabel = { report: '🚨 بلاغ', suggestion: '💡 اقتراح', message: '💬 رسالة' }[t.type] || '🎫';
+        return `
+          <div class="ticket-card">
+            <div class="ticket-header">
+              <span class="ticket-id">#${escapeHTML(t.id)}</span>
+              <span class="ticket-status ${statusCls}">${statusText}</span>
+            </div>
+            <div style="font-size:11px;color:var(--text-3);margin-bottom:6px;">${typeLabel}</div>
+            <div class="ticket-content">${escapeHTML(t.content)}</div>
+            ${t.reply ? `<div class="ticket-reply"><strong style="color:var(--ok);">رد المطور:</strong><br>${escapeHTML(t.reply)}</div>` : ''}
+            <div class="ticket-date" style="margin-top:8px;">📅 ${formatDate(t.created_at)}</div>
           </div>
-          <div style="font-size:11px;color:var(--text-3);margin-bottom:6px;">${typeLabel}</div>
-          <div class="ticket-content">${escapeHTML(t.content)}</div>
-          ${t.reply ? `<div class="ticket-reply"><strong style="color:var(--ok);">رد المطور:</strong><br>${escapeHTML(t.reply)}</div>` : ''}
-          <div class="ticket-date" style="margin-top:8px;">📅 ${formatDate(t.created_at)}</div>
-        </div>
-      `;
-    }).join('');
+        `;
+      }).join('');
+    }
   } catch (e) {
-    container.innerHTML = `<div style="padding:40px;text-align:center;color:var(--danger);">${escapeHTML(e.message)}</div>`;
+    if (container) container.innerHTML = `<div style="padding:40px;text-align:center;color:var(--danger);">${escapeHTML(e.message)}</div>`;
   }
 }
 
 function openEditProfile() {
-  $('#editName').value = state.me.display_name || state.me.username;
-  $('#editBio').value = state.me.bio || '';
-  $('#editAvatar').value = state.me.picture || '';
+  const nameEl = $('#editName');
+  const bioEl = $('#editBio');
+  const avatarEl = $('#editAvatar');
+  if (nameEl) nameEl.value = state.me.display_name || state.me.username;
+  if (bioEl) bioEl.value = state.me.bio || '';
+  if (avatarEl) avatarEl.value = state.me.picture || '';
   switchTabDirect('edit-profile');
 }
 
 async function saveProfile() {
-  const name = $('#editName').value.trim();
-  const bio = $('#editBio').value.trim();
-  const avatar = $('#editAvatar').value.trim();
+  const nameEl = $('#editName');
+  const bioEl = $('#editBio');
+  const avatarEl = $('#editAvatar');
+  if (!nameEl || !bioEl || !avatarEl) return;
+  
+  const name = nameEl.value.trim();
+  const bio = bioEl.value.trim();
+  const avatar = avatarEl.value.trim();
   if (!name) { toast('الاسم مطلوب', 'bad'); return; }
   
   const btn = $('#saveProfileBtn');
-  btn.disabled = true;
+  if (btn) btn.disabled = true;
+  
   try {
     await api('/api/users/me', {
       method: 'POST',
@@ -1030,35 +1255,46 @@ async function saveProfile() {
   } catch (e) {
     toast(e.message, 'bad');
   } finally {
-    btn.disabled = false;
+    if (btn) btn.disabled = false;
   }
 }
 
 const savedTheme = localStorage.getItem('majlis_theme') || 'dark';
 document.documentElement.setAttribute('data-theme', savedTheme);
 
-function bindEvents() {
-  $('#sendBtn').addEventListener('click', sendMessage);
+function bindGlobalEvents() {
+  const sendBtn = $('#sendBtn');
+  if (sendBtn) sendBtn.addEventListener('click', sendMessage);
   
-  $('#messageInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
-  });
+  const inputEl = $('#messageInput');
+  if (inputEl) {
+    inputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+    inputEl.addEventListener('input', () => {
+      handleLocalTyping();
+      inputEl.style.height = 'auto';
+      inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + 'px';
+    });
+    inputEl.addEventListener('blur', () => { stopLocalTyping(); });
+  }
   
-  $('#messageInput').addEventListener('input', () => {
-    handleLocalTyping();
-    const input = $('#messageInput');
-    input.style.height = 'auto';
-    input.style.height = Math.min(input.scrollHeight, 120) + 'px';
-  });
+  const cancelReplyBtn = $('#cancelReply');
+  if (cancelReplyBtn) cancelReplyBtn.addEventListener('click', cancelReply);
   
-  $('#cancelReply').addEventListener('click', cancelReply);
+  const searchInput = $('#globalSearch');
+  if (searchInput) {
+    searchInput.addEventListener('input', (e) => {
+      clearTimeout(state.searchTimeout);
+      state.searchTimeout = setTimeout(() => performSearch(e.target.value), 400);
+    });
+  }
   
-  $('#globalSearch').addEventListener('input', (e) => {
-    clearTimeout(state.searchTimer);
-    state.searchTimer = setTimeout(() => performSearch(e.target.value), 400);
-  });
-  
-  $('#saveProfileBtn').addEventListener('click', saveProfile);
+  const saveBtn = $('#saveProfileBtn');
+  if (saveBtn) saveBtn.addEventListener('click', saveProfile);
   
   $$('[data-theme-toggle]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1070,18 +1306,26 @@ function bindEvents() {
   });
   
   document.addEventListener('click', (e) => {
+    const sr = $('#searchResults');
+    const si = $('#globalSearch');
+    if (!sr || !si) return;
     if (!e.target.closest('.search-wrap') && !e.target.closest('#globalSearch')) {
-      const sr = $('#searchResults');
-      if (sr && !sr.classList.contains('hidden')) {
+      if (!sr.classList.contains('hidden')) {
         sr.classList.add('hidden');
-        $('#globalSearch').value = '';
+        si.value = '';
       }
+    }
+  });
+  
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      if (state.activeChat === 'general') loadMessages();
     }
   });
 }
 
 function init() {
-  bindEvents();
+  bindGlobalEvents();
   switchTab('chats');
   initAbly();
 }
