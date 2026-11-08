@@ -79,26 +79,11 @@
       <div class="scroll">
         <div class="store-section">
           <h3>ألوان الأسماء</h3>
-          <div class="store-grid">
-            <div class="store-item" onclick="buyItem('نيون سماوي', 1000)">
-              <div class="store-preview fx-cyan">B7R</div>
-              <div class="store-name">نيون سماوي</div>
-              <div class="store-price">1,000 🪙</div>
-              <button class="store-buy">شراء</button>
-            </div>
-            <div class="store-item" onclick="buyItem('توهج ذهبي', 1500)">
-              <div class="store-preview fx-gold">B7R</div>
-              <div class="store-name">توهج ذهبي</div>
-              <div class="store-price">1,500 🪙</div>
-              <button class="store-buy">شراء</button>
-            </div>
-            <div class="store-item" onclick="buyItem('شفق قطبي', 2500)">
-              <div class="store-preview fx-aurora">B7R</div>
-              <div class="store-name">شفق قطبي</div>
-              <div class="store-price">2,500 🪙</div>
-              <button class="store-buy">شراء</button>
-            </div>
-          </div>
+          <div class="store-grid" id="storeNamesGrid"></div>
+        </div>
+        <div class="store-section">
+          <h3>بروازات الصور</h3>
+          <div class="store-grid" id="storeFramesGrid"></div>
         </div>
       </div>
     </div>
@@ -106,54 +91,31 @@
     <div class="screen" id="screen-profile">
       <div class="top-bar">
         <h1>حسابي</h1>
+        <button class="icon-btn" data-theme-toggle>
+          <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
       </div>
-      <div class="scroll">
-        <div class="profile-hero">
-          <div class="profile-cover"></div>
-          <div class="profile-body">
-            <div class="profile-head">
-              <div class="avatar-wrapper" id="myAvatarWrapper">
-                <div class="avatar-ring"></div>
-                <img class="avatar-img" id="myAvatarImg" src="" alt="">
-                <div class="star star-1">✦</div>
-                <div class="star star-2">✦</div>
-              </div>
-              <div class="profile-info">
-                <div class="name-container">
-                  <div class="name-text" id="myName">B7R</div>
-                  <div class="name-shine" id="myNameShine">B7R</div>
-                </div>
-                <div class="username" id="myUsername">@b7r</div>
-                <div class="role-chip" id="myRole">Member</div>
-              </div>
-            </div>
-            <div class="bio-block">
-              <span class="bio-label">Bio</span>
-              <span id="myBio">لا يوجد بايو بعد.</span>
-            </div>
-            <div class="profile-stats">
-              <div class="stat"><div class="stat-val" id="myPoints">0</div><div class="stat-lbl">نقاط</div></div>
-              <div class="stat"><div class="stat-val">0</div><div class="stat-lbl">رسالة</div></div>
-              <div class="stat"><div class="stat-val">1</div><div class="stat-lbl">يوم</div></div>
-            </div>
-          </div>
-        </div>
-        <div class="profile-menu">
-          <div class="menu-section-title">👤 حسابي</div>
-          <button class="menu-btn" onclick="openEditProfile()">
-            <div class="menu-icon"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></div>
-            <div class="menu-text">تعديل الملف</div>
-          </button>
-          <button class="menu-btn hidden" id="adminPanelBtn" onclick="window.location.href='/mjpanel-x9k3q7'">
-            <div class="menu-icon"><svg viewBox="0 0 24 24"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg></div>
-            <div class="menu-text">لوحة الأدمن</div>
-          </button>
-          <button class="menu-btn danger" id="logoutBtn">
-            <div class="menu-icon"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></div>
-            <div class="menu-text">تسجيل الخروج</div>
-          </button>
-        </div>
+      <div class="scroll" id="myProfileContent"></div>
+    </div>
+
+    <div class="screen" id="screen-user-profile">
+      <div class="top-bar">
+        <button class="icon-btn" onclick="switchTab('chats')">
+          <svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+        </button>
+        <h1>الملف الشخصي</h1>
       </div>
+      <div class="scroll" id="userProfileContent"></div>
+    </div>
+
+    <div class="screen" id="screen-tickets">
+      <div class="top-bar">
+        <button class="icon-btn" onclick="switchTab('profile')">
+          <svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+        </button>
+        <h1>تذاكراتي</h1>
+      </div>
+      <div class="scroll" id="ticketsContent" style="padding:16px;"></div>
     </div>
 
     <div class="screen" id="screen-chat">
@@ -173,33 +135,6 @@
       <div class="composer" id="composer">
         <textarea id="messageInput" placeholder="اكتب رسالة..." rows="1" maxlength="2000"></textarea>
         <button type="button" class="send-btn" id="sendBtn"><svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg></button>
-      </div>
-    </div>
-
-    <div class="screen" id="screen-bot">
-      <div class="top-bar">
-        <button class="icon-btn" onclick="switchTab('chats')"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
-        <div class="header-text">
-          <div class="header-name">🤖 Support Bot</div>
-          <div class="header-sub"><span class="dot-online"></span>متاح دائماً</div>
-        </div>
-      </div>
-      <div class="scroll" style="background:var(--canvas); padding:16px;">
-        <div class="bot-welcome">
-          <div class="bot-logo">🤖</div>
-          <div class="bot-name">Support Bot</div>
-          <div class="bot-desc">أهلاً بيك! اختر الخدمة اللي محتاجها.</div>
-          <div class="bot-actions">
-            <button class="bot-action-btn" onclick="botAction('report')">
-              <div class="bot-action-icon report">🚨</div>
-              <div class="bot-action-text"><div class="bot-action-title">إبلاغ عن مشكلة</div></div>
-            </button>
-            <button class="bot-action-btn" onclick="botAction('suggest')">
-              <div class="bot-action-icon suggest">💡</div>
-              <div class="bot-action-text"><div class="bot-action-title">اقتراح</div></div>
-            </button>
-          </div>
-        </div>
       </div>
     </div>
 
@@ -245,4 +180,4 @@
 <script src="https://cdn.ably.com/lib/ably.min-2.js"></script>
 <script src="/chat.js"></script>
 </body>
-                                                                </html>
+                                                              </html>
