@@ -211,6 +211,7 @@ function renderSidebarUser() {
         <span>${escapeHTML(me.display_name || me.username || 'User')}</span>
         ${badgesFor(me)}
       </div>
+      <div class="user-points" style="font-size: 11px; color: var(--gold); font-family: var(--mono); margin-top: 2px;">🪙 ${Number(me.points || 0).toLocaleString()}</div>
     </div>
   `;
   attachBadgeClick(box);
@@ -417,7 +418,6 @@ function renderMessage(m) {
   messageMap.set(m.id, m);
 }
 
-/* ============ TYPING INDICATOR ============ */
 function publishTypingStart() {
   if (!chatChannel || !ablyConnected) return;
   chatChannel.publish('typing-start', {
@@ -526,7 +526,6 @@ function renderTypingBar() {
   typingBar.classList.remove('hidden');
 }
 
-/* ⭐ ABLY: Real-time */
 async function initAbly() {
   try {
     ablyClient = new Ably.Realtime({
@@ -634,15 +633,12 @@ async function initAbly() {
     });
 
     ablyConnected = true;
-    console.log('✅ Ably connected');
 
     ablyClient.connection.on('disconnected', () => {
       ablyConnected = false;
-      console.warn('⚠️ Ably disconnected');
     });
     ablyClient.connection.on('connected', () => {
       ablyConnected = true;
-      console.log('✅ Ably reconnected');
     });
 
   } catch (e) {
@@ -742,6 +738,12 @@ async function sendMessage() {
     renderMessage(data.message);
     requestAnimationFrame(() => { messagesEl.scrollTop = messagesEl.scrollHeight; });
 
+    if (typeof data.new_points === 'number') {
+      me.points = data.new_points;
+      localStorage.setItem('majlis_user', JSON.stringify(me));
+      renderSidebarUser();
+    }
+
     if (chatChannel && ablyConnected) {
       chatChannel.publish('new-message', data.message).catch(() => {});
     }
@@ -766,6 +768,41 @@ input?.addEventListener('input', () => {
 input?.addEventListener('blur', () => {
   stopMyTyping();
 });
+
+let searchTimeout;
+async function handleUserSearch(query) {
+  const resultsEl = document.getElementById('searchResults');
+  if (!resultsEl) return;
+  
+  if (!query.trim()) {
+    resultsEl.innerHTML = '';
+    resultsEl.classList.add('hidden');
+    return;
+  }
+
+  clearTimeout(searchTimeout);
+  searchTimeout = setTimeout(async () => {
+    try {
+      const data = await api('/api/users?q=' + encodeURIComponent(query));
+      resultsEl.classList.remove('hidden');
+      
+      if (!data.users.length) {
+        resultsEl.innerHTML = '<div style="padding: 12px; text-align: center; color: var(--text-3); font-size: 12px;">لا يوجد نتائج</div>';
+        return;
+      }
+      
+      resultsEl.innerHTML = data.users.map(u => `
+        <div class="search-result-item" onclick="openProfile('${u.id}'); document.getElementById('searchResults').classList.add('hidden'); document.getElementById('userSearch').value = '';">
+          ${avatarHTML(u.picture, u.display_name || u.username)}
+          <div class="search-result-info">
+            <div class="search-result-name">${escapeHTML(u.display_name || u.username)}</div>
+            <div class="search-result-username">@${escapeHTML(u.username)}</div>
+          </div>
+        </div>
+      `).join('');
+    } catch (e) { console.error(e); }
+  }, 300);
+}
 
 async function openProfile(userId) {
   try {
@@ -826,7 +863,7 @@ async function openProfile(userId) {
 
           <div class="profile-stats">
             <div class="pstat"><div class="pstat-value">0</div><div class="pstat-label">Messages</div></div>
-            <div class="pstat"><div class="pstat-value">0</div><div class="pstat-label">Followers</div></div>
+            <div class="pstat"><div class="pstat-value">${Number(u.points || 0).toLocaleString()}</div><div class="pstat-label">Points</div></div>
             <div class="pstat"><div class="pstat-value">${days}</div><div class="pstat-label">Days</div></div>
           </div>
 
@@ -1182,7 +1219,9 @@ async function syncState() {
       renderSidebarUser();
     }
 
+    const pointsChanged = fresh.points !== me.points;
     me = { ...me, ...fresh };
+    if (pointsChanged) renderSidebarUser();
     localStorage.setItem('majlis_user', JSON.stringify(me));
   } catch (e) {}
 }
@@ -1193,6 +1232,17 @@ async function init() {
   if (adminPanelBtn && (me.isAdmin === true || me.role === 'admin' || me.role === 'owner')) {
     adminPanelBtn.classList.remove('hidden');
     adminPanelBtn.addEventListener('click', () => { window.location.href = '/mjpanel-x9k3q7'; });
+  }
+
+  const searchInput = document.getElementById('userSearch');
+  if (searchInput) {
+    searchInput.addEventListener('input', (e) => handleUserSearch(e.target.value));
+  }
+  const supportBtn = document.getElementById('supportBotBtn');
+  if (supportBtn) {
+    supportBtn.addEventListener('click', () => {
+      window.location.href = '/support-bot';
+    });
   }
 
   renderSidebarUser();
