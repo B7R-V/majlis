@@ -3,19 +3,17 @@ import crypto from 'crypto';
 import { OAuth2Client } from 'google-auth-library';
 import { db } from '../lib/db.js';
 import { publishUserEvent, publishChatToggle } from '../lib/ably.js';
-import {
-  getUser, requireAuth, requireAdmin, parseCookies, loadAdmins, findAdminByEmail,
-} from '../lib/helpers.js';
+import { getUser, requireAuth, requireAdmin, parseCookies, loadAdmins, findAdminByEmail } from '../lib/helpers.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
-/* ============ CORS ============ */
 function getAllowedOrigin(req) {
   const origin = req.headers.origin || '';
   const allowed = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
   if (allowed.includes(origin)) return origin;
   return allowed[0] || 'https://majles.vercel.app';
 }
+
 function setCorsHeaders(req, res) {
   const origin = getAllowedOrigin(req);
   res.setHeader('Access-Control-Allow-Origin', origin);
@@ -25,7 +23,6 @@ function setCorsHeaders(req, res) {
   res.setHeader('Access-Control-Max-Age', '86400');
 }
 
-/* ============ TURNSTILE VERIFICATION ============ */
 async function verifyTurnstile(token) {
   if (!token) return { success: false };
   try {
@@ -43,13 +40,11 @@ async function verifyTurnstile(token) {
   }
 }
 
-/* ============ AUTH: LOGIN ============ */
 async function handleLogin(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
   const { email, password, turnstileToken } = req.body || {};
   if (!email || !password) return res.status(400).json({ ok: false, error: 'Fill all fields' });
 
-  // التحقق من Turnstile
   const turnstileData = await verifyTurnstile(turnstileToken);
   if (!turnstileData.success) {
     return res.status(403).json({ ok: false, error: 'فشل التحقق الأمني (Cloudflare)، جرب تاني.' });
@@ -88,13 +83,11 @@ async function handleLogin(req, res) {
   });
 }
 
-/* ============ AUTH: GOOGLE ============ */
 async function handleGoogleStart(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
   
   const { turnstileToken } = req.body || {};
   
-  // التحقق من Turnstile قبل ما نسمح بالدخول بجوجل
   const turnstileData = await verifyTurnstile(turnstileToken);
   if (!turnstileData.success) {
     return res.status(403).json({ ok: false, error: 'فشل التحقق الأمني (Cloudflare)، جرب تاني.' });
@@ -178,7 +171,6 @@ window.location.href = '/chat';
   }
 }
 
-/* ============ MESSAGES ============ */
 async function handleMessages(req, res) {
   const user = requireAuth(req, res);
   if (!user) return;
@@ -233,10 +225,20 @@ async function handleMessages(req, res) {
       const id = crypto.randomUUID();
       const now = Date.now();
       await db.execute({ sql: `INSERT INTO messages (id, user_id, content, reply_to, is_deleted, deleted_by, created_at) VALUES (?, ?, ?, ?, 0, '', ?)`, args: [id, user.sub, trimmed, reply_to || null, now] });
+      
+      let newPoints = null;
+      try {
+        await db.execute({ sql: 'UPDATE users SET points = points + 5 WHERE id = ?', args: [user.sub] });
+        const pts = await db.execute({ sql: 'SELECT points FROM users WHERE id = ?', args: [user.sub] });
+        newPoints = Number(pts.rows[0]?.points || 0);
+      } catch (e) {}
+
       const u = await db.execute({ sql: 'SELECT username, display_name, picture, role, verified FROM users WHERE id = ?', args: [user.sub] });
       const uInfo = u.rows[0] || {};
       return res.status(200).json({
-        ok: true, message: {
+        ok: true, 
+        new_points: newPoints,
+        message: {
           id, user_id: user.sub, username: uInfo.username || user.username, display_name: uInfo.display_name || uInfo.username || user.username, picture: uInfo.picture || null, role: uInfo.role || user.role, verified: !!uInfo.verified, content: trimmed, reply_to: reply_to || null, is_deleted: false, deleted_by: '', created_at: now
         },
       });
@@ -258,11 +260,27 @@ async function handleMessages(req, res) {
   return res.status(405).json({ ok: false, error: 'Method not allowed' });
 }
 
-/* ============ USERS ============ */
 async function handleUsers(req, res) {
   const user = requireAuth(req, res);
   if (!user) return;
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'Method not allowed' });
+
+  if (req.query.q) {
+    const q = `%${req.query.q.trim()}%`;
+    try {
+      const result = await db.execute({
+        sql: `SELECT id, username, display_name, picture, role, verified 
+              FROM users 
+              WHERE (username LIKE ? OR display_name LIKE ?) AND id != 'support-bot' AND banned = 0 
+              ORDER BY username ASC LIMIT 20`,
+        args: [q, q]
+      });
+      return res.status(200).json({ ok: true, users: result.rows });
+    } catch (e) { 
+      return res.status(500).json({ ok: false, error: e.message }); 
+    }
+  }
+
   if (req.query.online === '1') {
     try {
       const cutoff = Date.now() - 60000;
@@ -273,24 +291,23 @@ async function handleUsers(req, res) {
   const id = req.query.id;
   if (!id) return res.status(400).json({ ok: false, error: 'id required' });
   try {
-    const result = await db.execute({ sql: `SELECT id, username, display_name, picture, cover, bio, role, verified, banned, created_at FROM users WHERE id = ?`, args: [id] });
+    const result = await db.execute({ sql: `SELECT id, username, display_name, picture, cover, bio, role, verified, banned, points, created_at FROM users WHERE id = ?`, args: [id] });
     if (!result.rows.length) return res.status(404).json({ ok: false, error: 'User not found' });
     const u = result.rows[0];
-    return res.status(200).json({ ok: true, user: { id: u.id, username: u.username, display_name: u.display_name || u.username, picture: u.picture, cover: u.cover || '', bio: u.bio, role: u.role, verified: !!u.verified, banned: !!u.banned, created_at: Number(u.created_at) } });
+    return res.status(200).json({ ok: true, user: { id: u.id, username: u.username, display_name: u.display_name || u.username, picture: u.picture, cover: u.cover || '', bio: u.bio, role: u.role, verified: !!u.verified, banned: !!u.banned, points: Number(u.points || 0), created_at: Number(u.created_at) } });
   } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
 }
 
-/* ============ USERS: ME ============ */
 async function handleMe(req, res) {
   const user = requireAuth(req, res);
   if (!user) return;
   if (req.method === 'GET') {
     try {
-      const r = await db.execute({ sql: 'SELECT id, username, display_name, picture, cover, bio, role, verified, banned, muted, username_changed_at, name_changed_at FROM users WHERE id = ?', args: [user.sub] });
+      const r = await db.execute({ sql: 'SELECT id, username, display_name, picture, cover, bio, role, verified, banned, muted, points, username_changed_at, name_changed_at FROM users WHERE id = ?', args: [user.sub] });
       if (!r.rows.length) return res.status(404).json({ ok: false, error: 'User not found. Logout and login again.' });
       const u = r.rows[0];
       return res.status(200).json({
-        ok: true, user: { id: u.id, username: u.username, display_name: u.display_name || u.username, picture: u.picture || '', cover: u.cover || '', bio: u.bio || '', role: u.role, verified: !!u.verified, banned: !!u.banned, muted: !!u.muted, isAdmin: u.role === 'admin' || u.role === 'owner', username_changed_at: Number(u.username_changed_at || 0), name_changed_at: Number(u.name_changed_at || 0) },
+        ok: true, user: { id: u.id, username: u.username, display_name: u.display_name || u.username, picture: u.picture || '', cover: u.cover || '', bio: u.bio || '', role: u.role, verified: !!u.verified, banned: !!u.banned, muted: !!u.muted, isAdmin: u.role === 'admin' || u.role === 'owner', points: Number(u.points || 0), username_changed_at: Number(u.username_changed_at || 0), name_changed_at: Number(u.name_changed_at || 0) },
       });
     } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
   }
@@ -352,7 +369,6 @@ async function handleMe(req, res) {
   return res.status(405).json({ ok: false, error: 'Method not allowed' });
 }
 
-/* ============ ADMIN: USERS ============ */
 async function handleAdminUsers(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'Method not allowed' });
   const admin = requireAdmin(req, res);
@@ -370,7 +386,6 @@ async function handleAdminUsers(req, res) {
   } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
 }
 
-/* ============ ADMIN: MESSAGES ============ */
 async function handleAdminMessages(req, res) {
   const admin = requireAdmin(req, res);
   if (!admin) return;
@@ -398,7 +413,6 @@ async function handleAdminMessages(req, res) {
   return res.status(405).json({ ok: false, error: 'Method not allowed' });
 }
 
-/* ============ ADMIN: ACTION ============ */
 async function handleAdminAction(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
   const admin = requireAdmin(req, res);
@@ -430,7 +444,6 @@ async function handleAdminAction(req, res) {
   } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
 }
 
-/* ============ ROUTER ============ */
 export default async function handler(req, res) {
   setCorsHeaders(req, res);
   if (req.method === 'OPTIONS') return res.status(204).end();
@@ -456,4 +469,4 @@ export default async function handler(req, res) {
   if (route === 'admin/action') return handleAdminAction(req, res);
 
   return res.status(404).json({ ok: false, error: 'Route not found: ' + route });
-      }
+    }
