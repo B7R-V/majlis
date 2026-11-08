@@ -17,45 +17,25 @@
 
     <div class="screen active" id="screen-chats">
       <div class="top-bar">
-        <h1>المحادثات</h1>
-        <button class="icon-btn" data-theme-toggle>
+        <div class="top-bar-brand">
+          <div class="brand-dots"><span></span><span></span><span></span></div>
+          <h1>مجلس</h1>
+        </div>
+        <button class="icon-btn" data-theme-toggle title="تبديل الوضع">
           <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>
       </div>
       <div class="search-wrap">
-        <div style="position:relative">
+        <div class="search-inner">
           <svg class="search-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-          <input class="search-input" id="globalSearch" placeholder="ابحث عن مستخدم..." autocomplete="off">
+          <input class="search-input" id="globalSearch" placeholder="ابحث عن مستخدم بالاسم أو @username..." autocomplete="off">
+          <button class="search-clear hidden" id="searchClear">
+            <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
         </div>
         <div id="searchResults" class="search-results hidden"></div>
       </div>
-      <div class="scroll" id="chatsList">
-        <div class="item" onclick="openChat('bot')">
-          <div class="item-avatar bot">🤖</div>
-          <div class="item-content">
-            <div class="item-row-1">
-              <span class="item-name">Support Bot <span class="bot-tag">BOT</span></span>
-              <span class="item-time">الآن</span>
-            </div>
-            <div class="item-row-2">
-              <span class="item-preview">متاح للمساعدة والإبلاغ</span>
-            </div>
-          </div>
-        </div>
-        <div class="item" onclick="openChat('general')">
-          <div class="item-avatar group">#</div>
-          <div class="item-content">
-            <div class="item-row-1">
-              <span class="item-name">الشات العام <span class="channel-tag">جروب</span></span>
-              <span class="item-time">الآن</span>
-            </div>
-            <div class="item-row-2">
-              <span class="item-preview">اضغط للدخول للمحادثة</span>
-            </div>
-          </div>
-        </div>
-        <div id="dmsList"></div>
-      </div>
+      <div class="scroll" id="chatsList"></div>
     </div>
 
     <div class="screen" id="screen-channels">
@@ -65,8 +45,8 @@
       <div class="scroll">
         <div class="empty-state">
           <div class="empty-icon">📢</div>
-          <div class="empty-title">قريباً</div>
-          <div class="empty-desc">قنوات المجتمع والتحديثات هتكون متاحة هنا</div>
+          <div class="empty-title">قنوات المجتمع</div>
+          <div class="empty-desc">قنوات الإعلانات والتحديثات هتكون متاحة قريباً. استعد لمحتوى حصري من الإدارة!</div>
         </div>
       </div>
     </div>
@@ -74,24 +54,42 @@
     <div class="screen" id="screen-store">
       <div class="top-bar">
         <h1>المتجر</h1>
-        <div class="balance-pill"><span>🪙</span><span id="storeBalance">0</span></div>
+        <div class="balance-pill">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg>
+          <span id="storeBalance">0</span>
+        </div>
       </div>
       <div class="scroll">
+        <div class="store-hero">
+          <div class="store-hero-glow"></div>
+          <div class="store-hero-content">
+            <div class="store-hero-icon">🛍️</div>
+            <div class="store-hero-title">متجر مجلس</div>
+            <div class="store-hero-desc">زيّن حسابك بألوان أسماء مميزة وإطارات مشعة</div>
+          </div>
+        </div>
         <div class="store-section">
-          <h3>ألوان الأسماء</h3>
+          <div class="store-section-header">
+            <h3>🎨 ألوان الأسماء</h3>
+            <span class="store-section-badge">ألوان مميزة</span>
+          </div>
           <div class="store-grid" id="storeNamesGrid"></div>
         </div>
         <div class="store-section">
-          <h3>بروازات الصور</h3>
+          <div class="store-section-header">
+            <h3>✨ إطارات الصور</h3>
+            <span class="store-section-badge">إطارات مشعة</span>
+          </div>
           <div class="store-grid" id="storeFramesGrid"></div>
         </div>
+        <div style="height:40px;"></div>
       </div>
     </div>
 
     <div class="screen" id="screen-profile">
       <div class="top-bar">
         <h1>حسابي</h1>
-        <button class="icon-btn" data-theme-toggle>
+        <button class="icon-btn" data-theme-toggle title="تبديل الوضع">
           <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>
       </div>
@@ -120,37 +118,61 @@
 
     <div class="screen" id="screen-chat">
       <div class="top-bar" id="chatTopBar"></div>
-      <div class="chat-closed-banner hidden" id="chatClosedBanner">الشات مغلق حالياً 🛑</div>
+      <div class="chat-closed-banner hidden" id="chatClosedBanner">
+        <div class="banner-content">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M4.93 4.93l14.14 14.14"/></svg>
+          <span>الشات مغلق حالياً من الإدارة 🛑</span>
+        </div>
+      </div>
       <div class="messages" id="messages"></div>
       <div class="typing-bar hidden" id="typingBar">
         <div class="typing-content" id="typingContent"></div>
       </div>
       <div class="reply-bar hidden" id="replyBar">
         <div class="reply-content">
-          <div class="reply-label">رد على <span id="replyName"></span></div>
+          <div class="reply-label">↪ رد على <span id="replyName"></span></div>
           <div class="reply-text" id="replyText"></div>
         </div>
-        <button class="icon-btn" id="cancelReply"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+        <button class="icon-btn" id="cancelReply">
+          <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
       </div>
       <div class="composer" id="composer">
         <textarea id="messageInput" placeholder="اكتب رسالة..." rows="1" maxlength="2000"></textarea>
-        <button type="button" class="send-btn" id="sendBtn"><svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg></button>
+        <button type="button" class="send-btn" id="sendBtn">
+          <svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+        </button>
       </div>
     </div>
 
     <div class="screen" id="screen-edit-profile">
       <div class="top-bar">
-        <button class="icon-btn" onclick="switchTab('profile')"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+        <button class="icon-btn" onclick="switchTab('profile')">
+          <svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+        </button>
         <h1>تعديل الملف</h1>
       </div>
-      <div class="scroll" style="padding:16px;">
+      <div class="scroll" style="padding:16px 20px;">
+        <div class="edit-preview-card">
+          <div class="edit-preview-avatar" id="editPreviewAvatar">B7R</div>
+          <div class="edit-preview-info">
+            <div class="edit-preview-name" id="editPreviewName">B7R</div>
+            <div class="edit-preview-hint">معاينة حية</div>
+          </div>
+        </div>
         <label class="field-label">الاسم الظاهر</label>
-        <input type="text" id="editName" class="field" maxlength="30">
+        <input type="text" id="editName" class="field" maxlength="30" placeholder="اسمك...">
+        <div class="field-hint"><span>حتى 30 حرف</span><span id="editNameCount">0/30</span></div>
         <label class="field-label">البايو</label>
-        <textarea id="editBio" class="field" maxlength="300" rows="3"></textarea>
-        <label class="field-label">رابط الصورة (Avatar URL)</label>
-        <input type="text" id="editAvatar" class="field" placeholder="https://...">
-        <button class="btn-primary" id="saveProfileBtn" style="width:100%; margin-top:16px;">حفظ التغييرات</button>
+        <textarea id="editBio" class="field" maxlength="300" rows="3" placeholder="اكتب حاجة عنك..."></textarea>
+        <div class="field-hint"><span>حتى 300 حرف</span><span id="editBioCount">0/300</span></div>
+        <label class="field-label">رابط الصورة الشخصية</label>
+        <input type="text" id="editAvatar" class="field" placeholder="https://example.com/avatar.png">
+        <div class="field-hint"><span>الصق رابط صورة (اختياري)</span></div>
+        <button class="btn-primary" id="saveProfileBtn" style="width:100%; margin-top:24px; padding:14px;">
+          <svg viewBox="0 0 24 24" style="width:18px;height:18px;margin-inline-end:6px;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:2;"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
+          حفظ التغييرات
+        </button>
       </div>
     </div>
 
@@ -180,4 +202,4 @@
 <script src="https://cdn.ably.com/lib/ably.min-2.js"></script>
 <script src="/chat.js"></script>
 </body>
-                                                              </html>
+        </html>
