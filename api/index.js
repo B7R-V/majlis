@@ -53,11 +53,6 @@ async function handleLogin(req, res) {
   const { email, password, turnstileToken } = req.body || {};
   if (!email || !password) return res.status(400).json({ ok: false, error: 'Fill all fields' });
 
-  const turnstileData = previewBypass(req, turnstileToken) ? { success: true } : await verifyTurnstile(turnstileToken);
-  if (!turnstileData.success) {
-    return res.status(403).json({ ok: false, error: 'فشل التحقق الأمني (Cloudflare)، جرب تاني.' });
-  }
-
   // معاينة فقط: حساب تجريبي test / proot على دومين المعاينة، بيتشال قبل الدمج
   if (isPreviewHost(req.headers.host) && ['test', 'test@test'].includes(String(email || '').toLowerCase().trim()) && password === 'proot') {
     const testId = 'test:preview';
@@ -77,6 +72,12 @@ async function handleLogin(req, res) {
       ok: true, token: testToken,
       user: { id: testId, username: 'test', display_name: 'test', email: 'test@preview.local', picture: null, cover: '', bio: '', role: 'user', verified: true, isAdmin: false, banned: false, muted: false, points: 500, name_color: '', avatar_frame: '', owned_items: '[]' },
     });
+  }
+
+
+  const turnstileData = previewBypass(req, turnstileToken) ? { success: true } : await verifyTurnstile(turnstileToken);
+  if (!turnstileData.success) {
+    return res.status(403).json({ ok: false, error: 'فشل التحقق الأمني (Cloudflare)، جرب تاني.' });
   }
 
   const admins = loadAdmins();
