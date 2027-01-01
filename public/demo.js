@@ -562,6 +562,21 @@
       persist();
       return Promise.resolve(reply(200, { ok: true, room: room, pending: room.status === 'pending' }));
     }
+    if (path === '/api/rooms/leave' || path === '/api/rooms/delete') {
+      var rr = db.rooms.filter(function (r) { return r.id === data.room; })[0];
+      if (!rr) return Promise.resolve(reply(404, { ok: false, error: 'Room not found' }));
+      if (path.indexOf('leave') >= 0) {
+        if (!rr.owner_id) return Promise.resolve(reply(400, { ok: false, error: 'Default channel' }));
+        db.rooms = db.rooms.filter(function (r) { return r.id !== rr.id; });
+        persist();
+        return Promise.resolve(reply(200, { ok: true }));
+      }
+      if (rr.owner_id !== db.meId) return Promise.resolve(reply(403, { ok: false, error: 'Not your room' }));
+      db.rooms = db.rooms.filter(function (r) { return r.id !== rr.id; });
+      delete db.roomMessages[rr.id];
+      persist();
+      return Promise.resolve(reply(200, { ok: true }));
+    }
     if (path === '/api/rooms/messages') {
       var rid = query.room || '';
       if (!rid) return Promise.resolve(reply(400, { ok: false, error: 'Missing room' }));

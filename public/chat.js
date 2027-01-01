@@ -226,6 +226,8 @@ function switchTab(tab) {
     renderProfileScreen();
   } else if (tab === 'store') {
     renderStoreScreen();
+  } else if (tab === 'channels') {
+    renderChannelsScreen();
   }
 }
 
@@ -387,6 +389,7 @@ async function loadRooms() {
     state.rooms = { channels: [], groups: [], pending: [] };
   }
   if (state.activeScreen === 'chats') renderChatsScreen();
+  if (state.activeScreen === 'channels') renderChannelsScreen();
 }
 
 function roomRow(r) {
@@ -405,11 +408,37 @@ function roomRow(r) {
     </div>`;
 }
 
-async function openRoom(roomId, name) {
+function renderChannelsScreen() {
+  const el = $('#channelsList');
+  if (!el) return;
+  const section = (title, items, kind) => `
+    <div class="sect-row">
+      <span class="sect">${title}</span>
+      <button class="sect-add" data-new="${kind}">+</button>
+    </div>
+    ${items.length ? items.map(roomRow).join('') : `<div class="chan-empty">${kind === 'group' ? 'مفيش مجموعات لسه. اعمل واحدة بالزائد.' : 'مفيش قنوات لسه.'}</div>`}
+  `;
+  el.innerHTML = section('القنوات', state.rooms.channels, 'channel') + section('المجموعات', state.rooms.groups, 'group');
+  el.querySelectorAll('[data-room]').forEach(row => {
+    row.addEventListener('click', () => {
+      const all = state.rooms.channels.concat(state.rooms.groups);
+      const room = all.filter(r => r.id === row.dataset.room)[0];
+      if (room) openRoom(room);
+    });
+  });
+  el.querySelectorAll('[data-new]').forEach(b => {
+    b.addEventListener('click', (e) => { e.stopPropagation(); openCreateRoom(b.dataset.new); });
+  });
+}
+
+async function openRoom(roomOrId, nameArg) {
+  const room = (typeof roomOrId === 'object' && roomOrId) ? roomOrId : { id: roomOrId, name: nameArg };
+  const roomId = room.id;
+  const name = room.name;
   if (state.pollInterval) { clearInterval(state.pollInterval); state.pollInterval = null; }
   state.activeScreen = 'chat';
   state.activeChat = 'room';
-  state.activeRoom = { id: roomId, name: name || '' };
+  state.activeRoom = { id: roomId, name: name || '', room: room };
   state.messages = new Map();
   state.lastTimestamp = 0;
   state.replyTarget = null;
@@ -433,10 +462,15 @@ async function openRoom(roomId, name) {
       </div>
       <button class="icon-btn" id="roomMembersBtn" title="الأعضاء">
         <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>
+      </button>
+      <button class="icon-btn" id="roomMenuBtn" title="إدارة">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/></svg>
       </button>`;
   }
   const membersBtn = $('#roomMembersBtn');
   if (membersBtn) membersBtn.addEventListener('click', () => openMembers(roomId, name));
+  const menuBtn = $('#roomMenuBtn');
+  if (menuBtn) menuBtn.addEventListener('click', () => openRoomMenu(room));
 
   const messagesEl = $('#messages');
   if (messagesEl) messagesEl.innerHTML = '';
@@ -459,6 +493,42 @@ async function loadRoomMessages() {
   } catch (e) {
     toast(e.message, 'bad');
   }
+}
+
+function openRoomMenu(room) {
+  const old = document.getElementById('roomMenu');
+  if (old) { old.remove(); return; }
+  const mine = room.owner_id && room.owner_id === state.me.id;
+  const isDefault = !room.owner_id;
+  const sheet = document.createElement('div');
+  sheet.className = 'create-sheet';
+  sheet.id = 'roomMenu';
+  sheet.innerHTML = `
+    <div class="cs-card">
+      <div class="cs-title">${escapeHTML(room.name || '')}</div>
+      <div class="cs-sub">${room.kind === 'group' ? 'مجموعة' : 'قناة'}${mine ? ' • تملكها' : ''}</div>
+      ${mine ? `<button class="menu-btn danger" id="rmDelete">حذف ${room.kind === 'group' ? 'المجموعة' : 'القناة'}</button>` : ''}
+      ${(!mine && !isDefault) ? `<button class="menu-btn danger" id="rmLeave">${room.kind === 'group' ? 'مغادرة المجموعة' : 'إلغاء المتابعة'}</button>` : ''}
+      ${isDefault ? '<div class="cs-note">القنوات الأساسية بتفضل مع كل الحسابات.</div>' : ''}
+      <div class="cs-actions"><button class="btn-ghost" id="rmClose">إغلاق</button></div>
+    </div>`;
+  document.body.appendChild(sheet);
+  sheet.querySelector('#rmClose').addEventListener('click', () => sheet.remove());
+  const del = sheet.querySelector('#rmDelete');
+  if (del) del.addEventListener('click', () => roomAction('delete', room, sheet));
+  const leave = sheet.querySelector('#rmLeave');
+  if (leave) leave.addEventListener('click', () => roomAction('leave', room, sheet));
+}
+
+async function roomAction(action, room, sheet) {
+  try {
+    await api('/api/rooms/' + action, { method: 'POST', body: JSON.stringify({ room: room.id }) });
+    toast(action === 'delete' ? 'اتحذفت' : 'خرجت منها', 'ok');
+    if (sheet) sheet.remove();
+    switchTab('channels');
+    await loadRooms();
+    renderChannelsScreen();
+  } catch (e) { toast(e.message, 'bad'); }
 }
 
 function openMembers(roomId, name) {
@@ -574,16 +644,6 @@ function renderChatsScreen() {
           </div>
         </div>`).join('') : ''}
     </div>
-    ${state.rooms.channels.length ? `
-      <div class="sect-row"><span class="sect">القنوات</span><button class="sect-add" data-new="channel">+</button></div>
-      ${state.rooms.channels.map(roomRow).join('')}
-    ` : ''}
-    ${state.rooms.groups.length ? `
-      <div class="sect-row"><span class="sect">المجموعات</span><button class="sect-add" data-new="group">+</button></div>
-      ${state.rooms.groups.map(roomRow).join('')}
-    ` : `
-      <div class="sect-row"><span class="sect">المجموعات</span><button class="sect-add" data-new="group">+</button></div>
-    `}
   `;
 
   listEl.querySelectorAll('.dm-item').forEach(el => {
@@ -1441,9 +1501,12 @@ function renderStoreScreen() {
       btn = `<button class="store-buy">${item.price.toLocaleString()} 🪙 شراء</button>`;
     }
     
+    const rarity = item.price >= 1800 ? 'epic' : item.price >= 1000 ? 'rare' : 'common';
+    const rarityLabel = rarity === 'epic' ? 'أسطوري' : rarity === 'rare' ? 'نادر' : 'عادي';
     return `
-      <div class="store-item ${isOwned ? 'owned' : ''} ${isEquipped ? 'equipped' : ''}" data-id="${item.id}">
+      <div class="store-item ${isOwned ? 'owned' : ''} ${isEquipped ? 'equipped' : ''}" data-id="${item.id}" data-rarity="${rarity}">
         ${tag}
+        <div class="store-rarity r-${rarity}">${rarityLabel}</div>
         ${preview}
         <div class="store-name">${item.name}</div>
         <div class="store-price">${isOwned ? '✓ تملكها' : item.price.toLocaleString() + ' 🪙'}</div>
@@ -1458,7 +1521,11 @@ function renderStoreScreen() {
   if (framesGrid) framesGrid.innerHTML = frameItems.map(renderItem).join('');
   
   $$('#storeNamesGrid .store-item, #storeFramesGrid .store-item').forEach(el => {
-    el.addEventListener('click', () => handleStoreClick(el.dataset.id));
+    el.addEventListener('click', () => {
+      el.classList.add('tapped');
+      setTimeout(() => el.classList.remove('tapped'), 620);
+      handleStoreClick(el.dataset.id);
+    });
   });
 }
 

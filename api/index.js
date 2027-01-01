@@ -524,6 +524,32 @@ async function handleRooms(req, res) {
   return res.status(405).json({ ok: false, error: 'Method not allowed' });
 }
 
+async function handleRoomAction(req, res) {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  await ensureRoomSchema();
+  const url = new URL(req.url, 'http://x');
+  const action = url.pathname.indexOf('/leave') >= 0 ? 'leave' : 'delete';
+  const { room } = req.body || {};
+  if (!room) return res.status(400).json({ ok: false, error: 'Missing room' });
+  try {
+    const r = await db.execute({ sql: 'SELECT * FROM rooms WHERE id = ?', args: [room] });
+    if (!r.rows.length) return res.status(404).json({ ok: false, error: 'Room not found' });
+    const row = r.rows[0];
+    if (action === 'leave') {
+      if (!row.owner_id) return res.status(400).json({ ok: false, error: 'Default channel' });
+      await db.execute({ sql: 'DELETE FROM room_members WHERE room_id = ? AND user_id = ?', args: [room, user.sub] });
+      return res.status(200).json({ ok: true });
+    }
+    if (row.owner_id !== user.sub) return res.status(403).json({ ok: false, error: 'Not your room' });
+    await db.execute({ sql: 'DELETE FROM room_messages WHERE room_id = ?', args: [room] });
+    await db.execute({ sql: 'DELETE FROM room_members WHERE room_id = ?', args: [room] });
+    await db.execute({ sql: 'DELETE FROM rooms WHERE id = ?', args: [room] });
+    return res.status(200).json({ ok: true });
+  } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+}
+
 async function handleRoomMessages(req, res) {
   const user = requireAuth(req, res);
   if (!user) return;
@@ -1073,6 +1099,8 @@ export default async function handler(req, res) {
   if (route === 'admin/broadcast') return handleAdminBroadcast(req, res);
   if (route === 'rooms') return handleRooms(req, res);
   if (route === 'rooms/messages') return handleRoomMessages(req, res);
+  if (route === 'rooms/leave') return handleRoomAction(req, res);
+  if (route === 'rooms/delete') return handleRoomAction(req, res);
   if (route === 'rooms/members') return handleRoomMembers(req, res);
   if (route === 'reactions') return handleReaction(req, res);
   if (route === 'admin/rooms') return handleAdminRooms(req, res);
