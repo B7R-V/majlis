@@ -43,6 +43,8 @@
     <div class="tabs" data-active="users">
       <button class="tab active" data-tab="users">Users</button>
       <button class="tab" data-tab="messages">Messages</button>
+      <button class="tab" data-tab="tickets">Tickets</button>
+      <button class="tab" data-tab="bot">Bot</button>
       <span class="tab-line"></span>
     </div>
 
@@ -61,6 +63,35 @@
 
     <section class="tab-panel hidden" id="messagesPanel">
       <div class="admin-messages" id="adminMessages"></div>
+    </section>
+
+    <section class="tab-panel hidden" id="ticketsPanel">
+      <div class="admin-messages" id="adminTickets"></div>
+    </section>
+
+    <section class="tab-panel hidden" id="botPanel">
+      <div class="bot-editor">
+        <label class="field-label">Welcome message (use {name} for the member)</label>
+        <textarea class="field" id="botWelcome" rows="3"></textarea>
+
+        <div class="row-head">
+          <span class="field-label">Canned answers</span>
+          <button class="btn-ghost" id="botAddCanned" type="button">+ Add</button>
+        </div>
+        <div id="botCanned" class="canned-list"></div>
+
+        <div class="row-head"><span class="field-label">Auto replies</span></div>
+        <div id="botAuto" class="auto-list"></div>
+
+        <button class="btn-primary" id="botSave" type="button">Save bot</button>
+
+        <div class="row-head"><span class="field-label">Send a message</span></div>
+        <div class="broadcast">
+          <select class="field" id="bcTarget"></select>
+          <textarea class="field" id="bcText" rows="2" placeholder="Write the message..."></textarea>
+          <button class="btn-primary" id="bcSend" type="button">Send</button>
+        </div>
+      </div>
     </section>
 
   </div>

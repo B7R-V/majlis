@@ -84,12 +84,12 @@ body.admin-page {
   width: auto;
   padding: 8px 14px;
   font-size: 11.5px;
-  border-radius: 8px;
+  border-radius: var(--r-md);
 }
 .admin-controls .btn-ghost {
   padding: 8px 14px;
   font-size: 11.5px;
-  border-radius: 8px;
+  border-radius: var(--r-md);
 }
 
 /* ---------------- tabs ---------------- */
@@ -136,7 +136,7 @@ body.admin-page {
 .users-toolbar .field {
   padding: 8px 11px;
   font-size: 12px;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: var(--panel);
 }
 .users-toolbar .field[type="search"] { flex: 1; }
@@ -196,7 +196,7 @@ body.admin-page {
   letter-spacing: .06em;
   text-transform: uppercase;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   border: 1px solid var(--line-2);
   color: var(--ink-3);
 }
@@ -223,7 +223,7 @@ body.admin-page {
 }
 .user-action {
   padding: 4px 9px;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   border: 1px solid var(--line);
   color: var(--ink-2);
   font-size: 10.5px;
@@ -253,7 +253,7 @@ body.admin-page {
 .points-input {
   width: 88px;
   padding: 5px 9px;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   border: 1px solid var(--line-2);
   background: var(--panel);
   color: var(--white);
@@ -265,7 +265,7 @@ body.admin-page {
 .points-quick { display: flex; gap: 4px; }
 .points-quick button {
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   border: 1px solid var(--line);
   color: var(--ink-3);
   font-family: var(--mono);
@@ -274,7 +274,7 @@ body.admin-page {
 .points-quick button:hover { color: var(--ink); border-color: var(--line-2); }
 .points-apply {
   padding: 5px 12px;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   border: 1px solid rgba(255, 255, 255, .28);
   background: rgba(255, 255, 255, .10);
   color: var(--white);
@@ -321,3 +321,74 @@ body.admin-page {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
+
+
+/* ---------------- tickets ---------------- */
+
+.ticket-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ticket-main { flex: 1; min-width: 0; }
+.ticket-top { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.ticket-id { font-family: var(--mono); font-size: 9.5px; color: var(--ink-3); }
+.ticket-type { font-family: var(--mono); font-size: 8.5px; color: var(--ink-4); letter-spacing: .06em; }
+.ticket-status { font-family: var(--mono); font-size: 9px; margin-inline-start: auto; }
+.ticket-status.pending { color: var(--warn); }
+.ticket-status.replied { color: var(--ok); }
+.ticket-text { font-size: 12px; color: var(--ink); line-height: 1.7; }
+.ticket-reply-text {
+  margin-top: 6px;
+  padding-inline-start: 9px;
+  border-inline-start: 2px solid var(--line-2);
+  font-size: 11.5px;
+  color: var(--ink-2);
+  line-height: 1.7;
+}
+.ticket-form { display: flex; gap: 6px; margin-top: 8px; }
+.ticket-form .field { flex: 1; padding: 6px 10px; font-size: 11.5px; }
+
+/* ---------------- bot editor ---------------- */
+
+.bot-editor { padding: 16px 0 40px; max-width: 720px; }
+.bot-editor .field { margin-bottom: 6px; }
+.row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 18px 0 8px;
+}
+.row-head .field-label { margin: 0; }
+.row-head .btn-ghost { padding: 4px 10px; font-size: 10.5px; border-radius: var(--r-sm); }
+
+.canned-list { display: flex; flex-direction: column; gap: 8px; }
+.canned-row {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 28px;
+  gap: 6px;
+  align-items: start;
+}
+.canned-row .field { padding: 6px 10px; font-size: 11.5px; }
+.canned-del {
+  width: 28px; height: 30px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 14px;
+  line-height: 1;
+}
+.canned-del:hover { color: #e08a8a; border-color: rgba(209, 90, 90, .35); }
+
+.auto-list { display: flex; flex-direction: column; gap: 6px; }
+.auto-row { display: grid; grid-template-columns: 150px 1fr; gap: 6px; align-items: center; }
+.auto-row span { font-family: var(--mono); font-size: 9.5px; color: var(--ink-3); letter-spacing: .04em; }
+.auto-row .field { padding: 6px 10px; font-size: 11.5px; }
+
+#botSave { margin-top: 20px; width: auto; padding: 9px 18px; font-size: 12px; }
+
+.broadcast { display: flex; flex-direction: column; gap: 8px; }
+.broadcast select.field { cursor: pointer; }
+.broadcast .btn-primary { width: auto; align-self: flex-start; padding: 9px 18px; font-size: 12px; }

@@ -110,6 +110,7 @@ async function loadAll() {
 
     renderUsers();
     renderMessages();
+    fillBroadcastTargets();
   } catch (e) {
     if (e.message !== 'Forbidden') toast(e.message, 'bad');
   }
@@ -303,6 +304,180 @@ function renderMessages() {
   });
 }
 
+/* ---------------------------------------------------------------- tickets */
+
+let allTickets = [];
+
+async function loadTickets() {
+  const wrap = $('#adminTickets');
+  if (!wrap) return;
+  wrap.innerHTML = '<div class="empty-state">Loading…</div>';
+  try {
+    const d = await api('/api/admin/tickets');
+    allTickets = d.tickets || [];
+    renderTickets();
+  } catch (e) {
+    wrap.innerHTML = '<div class="empty-state">' + escapeHTML(e.message) + '</div>';
+  }
+}
+
+function renderTickets() {
+  const wrap = $('#adminTickets');
+  if (!wrap) return;
+  if (!allTickets.length) {
+    wrap.innerHTML = '<div class="empty-state">No tickets</div>';
+    return;
+  }
+  wrap.innerHTML = '';
+  allTickets.forEach(t => {
+    const row = document.createElement('div');
+    row.className = 'ticket-row';
+    const replied = t.status === 'replied';
+    row.innerHTML = `
+      <div class="ticket-main">
+        <div class="ticket-top">
+          <span class="ticket-id">#${escapeHTML(t.id)}</span>
+          <span class="ticket-type">${escapeHTML(t.type || '')}</span>
+          <span class="ticket-status ${replied ? 'replied' : 'pending'}">${replied ? 'REPLIED' : 'PENDING'}</span>
+        </div>
+        <div class="ticket-text">${escapeHTML((t.content || '').slice(0, 400))}</div>
+        <div class="user-email">@${escapeHTML(t.username || '')}${t.display_name ? ' • ' + escapeHTML(t.display_name) : ''}</div>
+        ${t.reply ? `<div class="ticket-reply-text">${escapeHTML(t.reply)}</div>` : ''}
+        <div class="ticket-form">
+          <input class="field" data-reply="${escapeAttr(t.id)}" placeholder="${replied ? 'Reply again…' : 'Write a reply…'}">
+          <button class="user-action success" data-send="${escapeAttr(t.id)}">Reply</button>
+        </div>
+      </div>
+    `;
+    const input = row.querySelector('[data-reply]');
+    const btn = row.querySelector('[data-send]');
+    btn.addEventListener('click', async () => {
+      const text = input.value.trim();
+      if (!text) return;
+      btn.disabled = true;
+      try {
+        await api('/api/admin/tickets', { method: 'POST', body: JSON.stringify({ ticketId: t.id, reply: text }) });
+        toast('Replied', 'ok');
+        await loadTickets();
+      } catch (e) {
+        toast(e.message, 'bad');
+        btn.disabled = false;
+      }
+    });
+    wrap.appendChild(row);
+  });
+}
+
+/* ---------------------------------------------------------------- bot */
+
+const AUTO_LABELS = {
+  welcome: 'welcome',
+  ticket_created: 'ticket opened',
+  ticket_replied: 'ticket answered',
+  points_added: 'points added',
+  verified: 'verified'
+};
+
+let botCfg = null;
+
+async function loadBot() {
+  try {
+    const d = await api('/api/bot/config');
+    botCfg = d.config || { welcome: '', canned: [], auto: {} };
+    renderBot();
+    fillBroadcastTargets();
+  } catch (e) {
+    toast(e.message, 'bad');
+  }
+}
+
+function renderBot() {
+  const w = $('#botWelcome');
+  if (w) w.value = botCfg.welcome || '';
+
+  const list = $('#botCanned');
+  if (list) {
+    list.innerHTML = '';
+    (botCfg.canned || []).forEach((c, i) => {
+      const row = document.createElement('div');
+      row.className = 'canned-row';
+      row.innerHTML = `
+        <input class="field" data-q="${i}" placeholder="Question" value="${escapeAttr(c.q)}">
+        <input class="field" data-a="${i}" placeholder="Answer" value="${escapeAttr(c.a)}">
+        <button class="canned-del" type="button" data-del="${i}">×</button>
+      `;
+      row.querySelector('[data-del]').addEventListener('click', () => {
+        botCfg.canned.splice(i, 1);
+        renderBot();
+      });
+      row.querySelector('[data-q]').addEventListener('input', e => { botCfg.canned[i].q = e.target.value; });
+      row.querySelector('[data-a]').addEventListener('input', e => { botCfg.canned[i].a = e.target.value; });
+      list.appendChild(row);
+    });
+  }
+
+  const auto = $('#botAuto');
+  if (auto) {
+    auto.innerHTML = '';
+    Object.keys(AUTO_LABELS).forEach(k => {
+      const row = document.createElement('div');
+      row.className = 'auto-row';
+      row.innerHTML = `<span>${AUTO_LABELS[k]}</span><input class="field" data-auto="${k}" value="${escapeAttr((botCfg.auto || {})[k] || '')}">`;
+      row.querySelector('input').addEventListener('input', e => {
+        botCfg.auto = botCfg.auto || {};
+        botCfg.auto[k] = e.target.value;
+      });
+      auto.appendChild(row);
+    });
+  }
+}
+
+function fillBroadcastTargets() {
+  const sel = $('#bcTarget');
+  if (!sel) return;
+  const current = sel.value;
+  sel.innerHTML = '<option value="everyone">Everyone</option>' +
+    allUsers.map(u => `<option value="${escapeAttr(u.id)}">${escapeHTML(u.display_name || u.username)}</option>`).join('');
+  if (current) sel.value = current;
+}
+
+$('#botAddCanned')?.addEventListener('click', () => {
+  botCfg.canned = botCfg.canned || [];
+  botCfg.canned.push({ q: '', a: '' });
+  renderBot();
+});
+
+$('#botSave')?.addEventListener('click', async (e) => {
+  e.target.disabled = true;
+  try {
+    botCfg.welcome = ($('#botWelcome') || {}).value || '';
+    await api('/api/bot/config', { method: 'POST', body: JSON.stringify(botCfg) });
+    toast('Bot saved', 'ok');
+  } catch (err) {
+    toast(err.message, 'bad');
+  } finally {
+    e.target.disabled = false;
+  }
+});
+
+$('#bcSend')?.addEventListener('click', async (e) => {
+  const sel = $('#bcTarget');
+  const txt = $('#bcText');
+  const content = (txt.value || '').trim();
+  if (!content) { toast('Write something first', 'bad'); return; }
+  e.target.disabled = true;
+  try {
+    const payload = sel.value === 'everyone' ? { everyone: true, content } : { userId: sel.value, content };
+    const d = await api('/api/admin/broadcast', { method: 'POST', body: JSON.stringify(payload) });
+    toast('Sent to ' + (d.sent || 1), 'ok');
+    txt.value = '';
+  } catch (err) {
+    toast(err.message, 'bad');
+  } finally {
+    e.target.disabled = false;
+  }
+});
+
 toggleChatBtn?.addEventListener('click', async () => {
   try {
     const data = await api('/api/admin/messages', {
@@ -342,8 +517,12 @@ document.querySelectorAll('.tab').forEach(tab => {
     const name = tab.dataset.tab;
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
     document.querySelector('.tabs').dataset.active = name;
-    $('#usersPanel').classList.toggle('hidden', name !== 'users');
-    $('#messagesPanel').classList.toggle('hidden', name !== 'messages');
+    ['users', 'messages', 'tickets', 'bot'].forEach(n => {
+      const panel = document.getElementById(n + 'Panel');
+      if (panel) panel.classList.toggle('hidden', n !== name);
+    });
+    if (name === 'tickets') loadTickets();
+    if (name === 'bot') loadBot();
   });
 });
 

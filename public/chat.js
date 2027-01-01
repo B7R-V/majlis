@@ -56,7 +56,8 @@ const state = {
   searchTimeout: null,
   starInterval: null,
   viewedUserId: null,
-  isSending: false
+  isSending: false,
+  lastSentAt: 0
 };
 
 function parseOwnedItems(raw) {
@@ -485,6 +486,15 @@ async function sendMessage() {
   
   if (state.me.muted) { toast('أنت مكتوم ولا يمكنك الإرسال', 'bad'); return; }
   if (!state.chatOpen) { toast('الشات مغلق حالياً', 'bad'); return; }
+
+  /* rate limit: one message every 3 seconds in the public room */
+  if (state.activeChat === 'general') {
+    const wait = 3000 - (Date.now() - state.lastSentAt);
+    if (wait > 0) {
+      toast('استنى ' + Math.ceil(wait / 1000) + ' ثانية بين الرسايل', 'bad');
+      return;
+    }
+  }
   
   state.isSending = true;
   const sendBtn = $('#sendBtn');
@@ -496,6 +506,7 @@ async function sendMessage() {
     
     const data = await api('/api/messages', { method: 'POST', body: JSON.stringify(body) });
     
+    state.lastSentAt = Date.now();
     inputEl.value = '';
     inputEl.style.height = 'auto';
     cancelReply();
@@ -540,6 +551,31 @@ function cancelReply() {
   if (barEl) barEl.classList.add('hidden');
 }
 
+let botConfig = null;
+
+async function loadBotConfig() {
+  try {
+    const d = await api('/api/bot/config');
+    botConfig = d.config || null;
+  } catch (e) { botConfig = null; }
+}
+
+function botWelcomeText() {
+  const name = state.me.display_name || state.me.username;
+  const t = (botConfig && botConfig.welcome) || 'أهلاً بيك يا {name}! 👋\nأنا Support Bot. إزاي أقدر أساعدك النهارده؟';
+  return t.replace('{name}', name);
+}
+
+function botCanned() {
+  return (botConfig && Array.isArray(botConfig.canned) && botConfig.canned.length)
+    ? botConfig.canned
+    : [
+        { q: 'كيف أكسب نقاط؟', a: '💡 +5 نقاط مع كل رسالة، ومكافأة يومية من تسجيل الحضور، ومكافآت من الإدارة.' },
+        { q: 'إزاي أغير اسمي؟', a: '✏️ من حسابي ثم تعديل الملف، وغيّر الاسم واضغط حفظ.' },
+        { q: 'إزاي أشوف تذاكراتي؟', a: '🎫 من حسابي ثم تذاكراتي، هتلاقي كل تذاكرك وحالتها.' }
+      ];
+}
+
 function initBotChat() {
   const container = $('#messages');
   if (container) container.innerHTML = '';
@@ -547,7 +583,7 @@ function initBotChat() {
   const welcome = {
     id: 'bot-welcome-' + Date.now(),
     user_id: 'bot',
-    content: 'أهلاً بيك يا ' + (state.me.display_name || state.me.username) + '! 👋\nأنا Support Bot. إزاي أقدر أساعدك النهارده؟',
+    content: botWelcomeText(),
     created_at: Date.now(),
     buttons: [
       { text: 'إبلاغ عن مشكلة', icon: '🚨', action: 'report' },
@@ -588,12 +624,13 @@ function handleBotButton(action, msgId) {
       state.botFlow = 'suggest';
       botReply('جميل! اكتب اقتراحك بالتفصيل 👇\n(اقتراحاتك بتساعدنا نطور مجلس)');
     } else if (action === 'faq') {
-      botReply('اختار السؤال اللي محتاج مساعدة فيه:', true, [
-        { text: 'كيف أكسب نقاط؟', icon: '🪙', action: 'faq_points' },
-        { text: 'إزاي أغير اسمي؟', icon: '✏️', action: 'faq_username' },
-        { text: 'إزاي أشوف تذاكراتي؟', icon: '🎫', action: 'faq_tickets' },
-        { text: 'رجوع', icon: '⬅️', action: 'back' }
-      ]);
+      const items = botCanned().slice(0, 5).map((c, i) => ({ text: c.q, icon: '💬', action: 'faq_' + i }));
+      items.push({ text: 'رجوع', icon: '⬅️', action: 'back' });
+      botReply('اختار السؤال اللي محتاج مساعدة فيه:', true, items);
+    } else if (action.indexOf('faq_') === 0 && /^faq_\d+$/.test(action)) {
+      state.botFlow = null;
+      const item = botCanned()[Number(action.slice(4))];
+      botReply(item ? item.a : 'مش لاقي الإجابة، جرّب تكتب سؤالك تاني.');
     } else if (action === 'faq_points') {
       state.botFlow = null;
       botReply('💡 كيف أكسب نقاط؟\n\n• +5 نقاط مع كل رسالة في الشات\n• مكافآت يومية من تسجيل الحضور\n• مكافآت من المطور\n\nرصيدك الحالي: ' + Number(state.me.points).toLocaleString() + ' 🪙');
@@ -639,12 +676,18 @@ async function handleBotMessage(text) {
       }, 800);
     }
   } else {
-    setTimeout(() => {
-      botReply('أنا هنا للمساعدة! اختار من الأزرار أو اكتب استفسارك 👆', true, [
-        { text: 'إبلاغ عن مشكلة', icon: '🚨', action: 'report' },
-        { text: 'اقتراح ميزة', icon: '💡', action: 'suggest' }
-      ]);
-    }, 1000);
+    const hit = matchCanned(text);
+    if (hit) {
+      setTimeout(() => botReply(hit.a), 500);
+    } else {
+      setTimeout(() => {
+        botReply('مش متأكد إني فهمت. تقدر تختار من الأزرار، أو أكتبلك تذكرة تتابعها مع الإدارة 👇', true, [
+          { text: 'إبلاغ عن مشكلة', icon: '🚨', action: 'report' },
+          { text: 'اقتراح ميزة', icon: '💡', action: 'suggest' },
+          { text: 'أسئلة شائعة', icon: '❓', action: 'faq' }
+        ]);
+      }, 700);
+    }
   }
 }
 
@@ -1262,9 +1305,127 @@ async function saveProfile() {
 const savedTheme = localStorage.getItem('majlis_theme') || 'dark';
 document.documentElement.setAttribute('data-theme', savedTheme);
 
+/* ---------------------------------------------------------------- emoji */
+
+const EMOJI = ['😀','😂','🙂','😍','🥰','😎','🤔','😅','😢','😡','🥳','🤝','👍','👎','👏','🙏',
+  '❤️','🔥','✨','🎉','💯','✅','❌','⚡','💡','🚀','📌','📢','🎫','🛠️','📱','💻',
+  '☕','🍵','🌙','☀️','⭐','💬','📎','🔗','⏰','📅','🎯','🏆','🧠','👀','🙌','💪',
+  '🤲','🫡','😴','🤯','😬','🫶','🌹','🎨','🎵','📚','✍️','🕌','🌿','💧','🧭','🕊️'];
+
+function emojiCounts() {
+  try { return JSON.parse(localStorage.getItem('majlis_emoji_counts') || '{}'); } catch (e) { return {}; }
+}
+function bumpEmoji(e) {
+  const c = emojiCounts();
+  c[e] = (c[e] || 0) + 1;
+  try { localStorage.setItem('majlis_emoji_counts', JSON.stringify(c)); } catch (err) {}
+}
+function orderedEmoji() {
+  const c = emojiCounts();
+  return EMOJI.slice().sort((a, b) => (c[b] || 0) - (c[a] || 0));
+}
+
+function closeEmojiPicker() {
+  const p = document.getElementById('emojiPicker');
+  if (p) p.remove();
+}
+
+function toggleEmojiPicker() {
+  if (document.getElementById('emojiPicker')) { closeEmojiPicker(); return; }
+  const composer = document.getElementById('composer');
+  const input = document.getElementById('messageInput');
+  if (!composer || !input) return;
+
+  const counts = emojiCounts();
+  const used = orderedEmoji().filter(e => counts[e]);
+  const rest = orderedEmoji().filter(e => !counts[e]);
+
+  const picker = document.createElement('div');
+  picker.className = 'emoji-picker';
+  picker.id = 'emojiPicker';
+
+  const add = (list, label) => {
+    if (!list.length) return;
+    if (label) {
+      const l = document.createElement('div');
+      l.className = 'ep-label';
+      l.textContent = label;
+      picker.appendChild(l);
+    }
+    list.forEach(e => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = e;
+      b.addEventListener('click', () => insertEmoji(e));
+      picker.appendChild(b);
+    });
+  };
+
+  add(used, 'الأكثر استخداماً');
+  add(rest, used.length ? 'الكل' : '');
+
+  composer.appendChild(picker);
+}
+
+function insertEmoji(e) {
+  const input = document.getElementById('messageInput');
+  if (!input) return;
+  const start = input.selectionStart ?? input.value.length;
+  const end = input.selectionEnd ?? input.value.length;
+  input.value = input.value.slice(0, start) + e + input.value.slice(end);
+  const pos = start + e.length;
+  input.setSelectionRange(pos, pos);
+  input.focus();
+  input.style.height = 'auto';
+  input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+  bumpEmoji(e);
+  closeEmojiPicker();
+}
+
+function matchCanned(text) {
+  const norm = (x) => String(x || '').toLowerCase()
+    .replace(/[\u064B-\u0652]/g, '')
+    .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ');
+  const words = norm(text).split(/\s+/).filter(w => w.length > 2);
+  if (!words.length) return null;
+  let best = null, bestScore = 0;
+  botCanned().forEach(item => {
+    const q = norm(item.q);
+    const score = words.filter(w => q.indexOf(w) >= 0).length;
+    if (score > bestScore) { bestScore = score; best = item; }
+  });
+  return bestScore >= 1 ? best : null;
+}
+
+async function loadNotifications() {
+  try {
+    const d = await api('/api/notifications');
+    const list = (d.notifications || []).filter(n => !n.read);
+    list.slice(0, 3).forEach((n, i) => {
+      setTimeout(() => toast(n.title ? n.title + ' — ' + n.body : n.body, 'ok'), 600 + i * 900);
+    });
+    if (list.length) {
+      api('/api/notifications', { method: 'POST', body: JSON.stringify({ ids: list.map(n => n.id) }) }).catch(() => {});
+    }
+  } catch (e) {}
+}
+
 function bindGlobalEvents() {
   const sendBtn = $('#sendBtn');
   if (sendBtn) sendBtn.addEventListener('click', sendMessage);
+
+  const emojiBtn = $('#emojiBtn');
+  if (emojiBtn) emojiBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleEmojiPicker(); });
+
+  document.addEventListener('click', (e) => {
+    const picker = document.getElementById('emojiPicker');
+    if (!picker) return;
+    if (picker.contains(e.target) || e.target.closest('#emojiBtn')) return;
+    closeEmojiPicker();
+  });
+
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeEmojiPicker(); });
   
   const inputEl = $('#messageInput');
   if (inputEl) {
@@ -1328,6 +1489,8 @@ function init() {
   bindGlobalEvents();
   switchTab('chats');
   initAbly();
+  loadBotConfig();
+  loadNotifications();
 }
 
 document.addEventListener('DOMContentLoaded', init);

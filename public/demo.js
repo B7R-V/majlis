@@ -88,6 +88,25 @@
           content: 'ياريت يبقى فيه وضع أغمق للشاشات الكبيرة.', reply: '', created_at: NOW - 86400000 }
       ],
       chatOpen: true,
+      notifications: [
+        { id: 'N-1', type: 'welcome', title: 'أهلاً بيك في مجلس', body: 'اتفضل اتفرج على الشات العام والمتجر.', read: false, created_at: NOW - 3600000 },
+        { id: 'N-2', type: 'points_added', title: 'نقاط جديدة', body: 'تمت إضافة 50 نقطة لرصيدك 🎉', read: false, created_at: NOW - 1800000 }
+      ],
+      bot: {
+        welcome: 'أهلاً بيك يا {name}! 👋\nأنا Support Bot. إزاي أقدر أساعدك النهارده؟',
+        canned: [
+          { q: 'ازاي اغير اسمي', a: 'من حسابي ثم تعديل الملف، وتقدر تغيّر الاسم الظاهر مرة كل ٣٠ يوم.' },
+          { q: 'النقاط بتتجاب ازاي', a: 'تسجيل الحضور اليومي، والمشاركة في الشات العام، وهدايا الإدارة.' },
+          { q: 'الشات مقفول', a: 'الإدارة بتقفل الشات وقت الصيانة، وهتلاقي إشعار أول ما يفتح.' }
+        ],
+        auto: {
+          welcome: 'أهلاً بيك في مجلس 👋',
+          ticket_created: 'استلمت تذكرتك رقم {id}. هنرد عليك في أقرب وقت.',
+          ticket_replied: 'تم الرد على تذكرتك #{id}.',
+          points_added: 'تمت إضافة {value} نقطة لرصيدك 🎉',
+          verified: 'تم توثيق حسابك ✅'
+        }
+      },
       seq: 100
     };
   }
@@ -95,6 +114,8 @@
   var db = null;
   try { db = JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) { db = null; }
   if (!db || !db.users || !db.users.length) { db = seed(); persist(); }
+  if (!db.notifications) db.notifications = [];
+  if (!db.bot) db.bot = seed().bot;
 
   function persist() {
     try { localStorage.setItem(LS, JSON.stringify(db)); } catch (e) {}
@@ -105,6 +126,14 @@
   function findUser(id) {
     return db.users.filter(function (u) { return u.id === id; })[0] || null;
   }
+  function notify(userId, type, title, body) {
+    db.notifications.unshift({
+      id: nextId('N'), user_id: userId, type: type, title: title, body: body,
+      read: false, created_at: Date.now()
+    });
+    persist();
+  }
+
   function nextId(prefix) {
     db.seq = (db.seq || 100) + 1;
     return prefix + '-' + db.seq;
@@ -295,6 +324,67 @@
       return Promise.resolve(reply(200, { ok: true }));
     }
 
+    /* ---- bot config ---- */
+    if (path === '/api/bot/config') {
+      if (method === 'POST') {
+        var next = {
+          welcome: String(data.welcome || db.bot.welcome).slice(0, 600),
+          canned: (Array.isArray(data.canned) ? data.canned : db.bot.canned)
+            .filter(function (c) { return c && c.q && c.a; })
+            .slice(0, 40)
+            .map(function (c) { return { q: String(c.q).slice(0, 160), a: String(c.a).slice(0, 800) }; }),
+          auto: Object.assign({}, db.bot.auto, data.auto || {})
+        };
+        db.bot = next;
+        persist();
+        return Promise.resolve(reply(200, { ok: true, config: next }));
+      }
+      return Promise.resolve(reply(200, { ok: true, config: db.bot }));
+    }
+
+    /* ---- notifications ---- */
+    if (path === '/api/notifications') {
+      if (method === 'POST') {
+        var ids = data && Array.isArray(data.ids) ? data.ids : null;
+        db.notifications.forEach(function (n) {
+          if (n.user_id && n.user_id !== db.meId) return;
+          if (!ids || ids.indexOf(n.id) >= 0) n.read = true;
+        });
+        persist();
+        return Promise.resolve(reply(200, { ok: true }));
+      }
+      var mine = db.notifications.filter(function (n) { return !n.user_id || n.user_id === db.meId; });
+      return Promise.resolve(reply(200, { ok: true, notifications: mine.slice(0, 30) }));
+    }
+
+    /* ---- admin tickets ---- */
+    if (path === '/api/admin/tickets') {
+      if (method === 'POST') {
+        var tid = data.ticketId, replyText = String(data.reply || '').trim();
+        if (!tid || !replyText) return Promise.resolve(reply(400, { ok: false, error: 'Missing fields' }));
+        db.tickets.forEach(function (t) {
+          if (t.id === tid) { t.reply = replyText; t.status = 'replied'; t.replied_at = Date.now(); }
+        });
+        notify('u-me', 'ticket_replied', 'تم الرد على تذكرتك', '#' + tid + ' — ' + replyText.slice(0, 120));
+        persist();
+        return Promise.resolve(reply(200, { ok: true }));
+      }
+      var tk = db.tickets.map(function (t) {
+        return Object.assign({}, t, { username: 'b7r', display_name: 'B7R', picture: '', points: 0 });
+      });
+      return Promise.resolve(reply(200, { ok: true, tickets: tk }));
+    }
+
+    /* ---- admin broadcast ---- */
+    if (path === '/api/admin/broadcast') {
+      var msgText = String(data.content || '').trim().slice(0, 1000);
+      if (!msgText) return Promise.resolve(reply(400, { ok: false, error: 'Empty message' }));
+      var targets = data.everyone ? db.users.filter(function (u) { return u.id !== 'u-khaled'; }).map(function (u) { return u.id; })
+                                  : (data.userId ? [data.userId] : []);
+      targets.forEach(function (id) { notify(id, 'admin_message', 'رسالة من الإدارة', msgText); });
+      return Promise.resolve(reply(200, { ok: true, sent: targets.length }));
+    }
+
     /* ---- realtime token (unused: Ably is stubbed) ---- */
     if (path === '/api/ably-token') {
       return Promise.resolve(reply(200, { ok: false, error: 'demo mode' }));
@@ -344,6 +434,7 @@
         id: id, type: data.type || 'message', status: 'pending',
         content: String(data.content || ''), reply: '', created_at: Date.now()
       });
+      notify(db.meId, 'ticket_created', 'تذكرة جديدة', (db.bot.auto.ticket_created || '').replace('{id}', id));
       persist();
       return Promise.resolve(reply(200, { ok: true, ticket_id: id }));
     }
@@ -405,6 +496,7 @@
         emit('user-' + target.id, 'account-update', { type: 'muted', value: !!data.value });
       } else if (action === 'verify') {
         target.verified = !!data.value;
+        if (target.verified) notify(target.id, 'verified', 'تم التوثيق', db.bot.auto.verified || 'تم توثيق حسابك ✅');
       } else if (action === 'role') {
         target.role = data.value === 'admin' ? 'admin' : 'user';
         emit('user-' + target.id, 'account-update', { type: 'role', value: target.role });
@@ -412,6 +504,7 @@
         var amount = Math.floor(Number(data.value || 0));
         if (!amount || amount < 1) return Promise.resolve(reply(400, { ok: false, error: 'Invalid amount' }));
         target.points = Number(target.points || 0) + amount;
+        notify(target.id, 'points_added', 'نقاط جديدة', (db.bot.auto.points_added || 'تمت إضافة {value} نقطة').replace('{value}', amount));
         emit('user-' + target.id, 'account-update', { type: 'points_added', value: amount });
       }
       persist();

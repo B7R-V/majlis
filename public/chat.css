@@ -81,7 +81,7 @@ html, body { height: 100%; overflow: hidden; background: var(--black); color: va
 /* ---------------- search ---------------- */
 
 .search-wrap { position: relative; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
-.search-inner { display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 34px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+.search-inner { display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 34px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); }
 .search-icon { width: 14px; height: 14px; fill: none; stroke: var(--ink-3); stroke-width: 1.7; stroke-linecap: round; }
 .search-input {
   flex: 1; min-width: 0; border: 0; background: none; outline: none;
@@ -99,7 +99,7 @@ html, body { height: 100%; overflow: hidden; background: var(--black); color: va
   z-index: 40;
   background: var(--panel);
   border: 1px solid var(--line-2);
-  border-radius: 10px;
+  border-radius: var(--r-xl);
   overflow: hidden;
   max-height: 320px;
   overflow-y: auto;
@@ -162,7 +162,7 @@ html, body { height: 100%; overflow: hidden; background: var(--black); color: va
   font-size: 8px;
   letter-spacing: .08em;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   border: 1px solid var(--line-2);
   color: var(--ink-3);
   text-transform: uppercase;
@@ -265,7 +265,7 @@ html, body { height: 100%; overflow: hidden; background: var(--black); color: va
 
 .msg-bubble {
   padding: 8px 12px;
-  border-radius: 12px;
+  border-radius: var(--r-bubble);
   font-size: 13px;
   line-height: 1.72;
   color: var(--ink);
@@ -287,8 +287,8 @@ html, body { height: 100%; overflow: hidden; background: var(--black); color: va
 }
 .msg.own .msg-bubble:hover { background: rgba(255, 255, 255, .13); }
 /* grouped corners for the same sender */
-.msg.own + .msg.own .msg-bubble { border-start-start-radius: 4px; border-start-end-radius: 4px; }
-.msg.own:has(+ .msg.own) .msg-bubble { border-end-start-radius: 4px; border-end-end-radius: 4px; }
+.msg.own + .msg.own .msg-bubble { border-start-start-radius: var(--r-group); border-start-end-radius: var(--r-group); }
+.msg.own:has(+ .msg.own) .msg-bubble { border-end-start-radius: var(--r-group); border-end-end-radius: var(--r-group); }
 
 .msg-time {
   font-family: var(--mono);
@@ -313,7 +313,7 @@ html, body { height: 100%; overflow: hidden; background: var(--black); color: va
   gap: 9px;
   width: 100%;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   border: 1px solid var(--line);
   background: rgba(255, 255, 255, .02);
   text-align: start;
@@ -373,7 +373,7 @@ html, body { height: 100%; overflow: hidden; background: var(--black); color: va
   min-height: 38px;
   max-height: 120px;
   padding: 9px 12px;
-  border-radius: 11px;
+  border-radius: var(--r-xl);
   border: 1px solid var(--line);
   background: var(--panel);
   color: var(--ink);
@@ -386,10 +386,63 @@ html, body { height: 100%; overflow: hidden; background: var(--black); color: va
 .composer textarea::placeholder { color: var(--ink-4); }
 .composer textarea:focus { border-color: var(--line-3); }
 
+.emoji-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-xl);
+  border: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-2);
+  flex-shrink: 0;
+  transition: color .16s var(--soft), border-color .16s var(--soft), background .16s var(--soft);
+}
+.emoji-btn:hover { color: var(--ink); border-color: var(--line-2); background: rgba(255, 255, 255, .03); }
+.emoji-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+
+.emoji-picker {
+  position: absolute;
+  bottom: calc(100% - 6px);
+  inset-inline-end: 12px;
+  width: 268px;
+  max-height: 232px;
+  overflow-y: auto;
+  background: var(--panel-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-xl);
+  padding: 8px;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  z-index: 40;
+  box-shadow: 0 22px 44px -22px rgba(0, 0, 0, .95);
+}
+.emoji-picker button {
+  height: 30px;
+  border-radius: var(--r-md);
+  font-size: 17px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background .12s var(--soft);
+}
+.emoji-picker button:hover { background: rgba(255, 255, 255, .07); }
+.emoji-picker .ep-label {
+  grid-column: 1 / -1;
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: .1em;
+  color: var(--ink-4);
+  padding: 6px 4px 3px;
+  text-transform: uppercase;
+}
+
 .send-btn {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-xl);
   background: var(--white);
   display: inline-flex;
   align-items: center;
@@ -459,7 +512,7 @@ html, body { height: 100%; overflow: hidden; background: var(--black); color: va
   letter-spacing: .06em;
   color: var(--ink-4);
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   padding: 1px 6px;
 }
 
@@ -499,7 +552,7 @@ html, body { height: 100%; overflow: hidden; background: var(--black); color: va
 .store-buy {
   width: 100%;
   padding: 7px 10px;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   border: 1px solid var(--line-2);
   background: transparent;
   color: var(--ink);
@@ -519,7 +572,7 @@ html, body { height: 100%; overflow: hidden; background: var(--black); color: va
   font-size: 8px;
   letter-spacing: .05em;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   border: 1px solid var(--line-2);
   color: var(--ink-3);
 }
@@ -564,7 +617,7 @@ html, body { height: 100%; overflow: hidden; background: var(--black); color: va
   font-size: 8.5px;
   letter-spacing: .06em;
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   border: 1px solid var(--line);
   color: var(--ink-3);
 }
@@ -590,7 +643,7 @@ html, body { height: 100%; overflow: hidden; background: var(--black); color: va
 .daily-btn {
   width: 100%;
   padding: 10px;
-  border-radius: 9px;
+  border-radius: var(--r-lg);
   border: 1px solid rgba(255, 255, 255, .16);
   background: rgba(255, 255, 255, .10);
   color: var(--white);
@@ -656,7 +709,7 @@ html, body { height: 100%; overflow: hidden; background: var(--black); color: va
   gap: 12px;
   padding: 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r-xl);
   margin-bottom: 20px;
   background: rgba(255, 255, 255, .02);
 }
@@ -715,7 +768,7 @@ html, body { height: 100%; overflow: hidden; background: var(--black); color: va
     width: 40px;
     height: 40px;
     margin: 0 auto;
-    border-radius: 11px;
+    border-radius: var(--r-xl);
     gap: 0;
     padding: 0;
   }

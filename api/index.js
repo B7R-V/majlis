@@ -40,42 +40,12 @@ async function verifyTurnstile(token) {
   }
 }
 
-// معاينة فقط: تخطي Turnstile على دومينات المعاينة بتاعة Vercel (مش بيتأثر الدومين الأساسي)
-function isPreviewHost(host) {
-  return /-b7r-devs-projects\.vercel\.app$/i.test(String(host || ''));
-}
-function previewBypass(req, token) {
-  return isPreviewHost(req.headers && req.headers.host) && token === 'preview-bypass';
-}
-
 async function handleLogin(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
   const { email, password, turnstileToken } = req.body || {};
   if (!email || !password) return res.status(400).json({ ok: false, error: 'Fill all fields' });
 
-  // معاينة فقط: حساب تجريبي test / proot على دومين المعاينة، بيتشال قبل الدمج
-  if (isPreviewHost(req.headers.host) && ['test', 'test@test'].includes(String(email || '').toLowerCase().trim()) && password === 'proot') {
-    const testId = 'test:preview';
-    const nowTs = Date.now();
-    try {
-      const ex = await db.execute({ sql: 'SELECT id FROM users WHERE id = ?', args: [testId] });
-      if (!ex.rows.length) {
-        await db.execute({
-          sql: `INSERT INTO users (id, email, username, display_name, picture, bio, role, verified, banned, muted, created_at, last_seen, username_changed_at, name_changed_at, points)
-                VALUES (?, ?, ?, ?, '', '', 'user', 1, 0, 0, ?, ?, 0, 0, 500)`,
-          args: [testId, 'test@preview.local', 'test', 'test', nowTs, nowTs],
-        });
-      }
-    } catch (e) {}
-    const testToken = jwt.sign({ sub: testId, username: 'test', email: 'test@preview.local', role: 'user', verified: true, isAdmin: false, picture: null }, process.env.JWT_SECRET, { expiresIn: '30d' });
-    return res.status(200).json({
-      ok: true, token: testToken,
-      user: { id: testId, username: 'test', display_name: 'test', email: 'test@preview.local', picture: null, cover: '', bio: '', role: 'user', verified: true, isAdmin: false, banned: false, muted: false, points: 500, name_color: '', avatar_frame: '', owned_items: '[]' },
-    });
-  }
-
-
-  const turnstileData = previewBypass(req, turnstileToken) ? { success: true } : await verifyTurnstile(turnstileToken);
+  const turnstileData = await verifyTurnstile(turnstileToken);
   if (!turnstileData.success) {
     return res.status(403).json({ ok: false, error: 'فشل التحقق الأمني (Cloudflare)، جرب تاني.' });
   }
@@ -118,7 +88,7 @@ async function handleGoogleStart(req, res) {
   
   const { turnstileToken } = req.body || {};
   
-  const turnstileData = previewBypass(req, turnstileToken) ? { success: true } : await verifyTurnstile(turnstileToken);
+  const turnstileData = await verifyTurnstile(turnstileToken);
   if (!turnstileData.success) {
     return res.status(403).json({ ok: false, error: 'فشل التحقق الأمني (Cloudflare)، جرب تاني.' });
   }
@@ -407,6 +377,137 @@ async function handleStoreEquip(req, res) {
   } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
 }
 
+/* ---------------------------------------------------------------- bot + notifications */
+
+const BOT_DEFAULTS = {
+  welcome: 'أهلاً بيك يا {name}! 👋\nأنا Support Bot. إزاي أقدر أساعدك النهارده؟',
+  canned: [
+    { q: 'ازاي اغير اسمي', a: 'من حسابي ثم تعديل الملف. تقدر تغيّر الاسم الظاهر مرة كل ٣٠ يوم.' },
+    { q: 'النقاط بتتجاب ازاي', a: 'تسجيل الحضور اليومي، والمشاركة في الشات العام، وهدايا الإدارة.' },
+    { q: 'الشات مقفول', a: 'الإدارة بتقفل الشات وقت الصيانة. هيفتح تاني وهتلاقي إشعار.' },
+    { q: 'ازاي ابلغ عن مشكلة', a: 'من هنا نفس الشات، اختار «إبلاغ عن مشكلة» واكتب التفاصيل وأنا أفتحلك تذكرة.' }
+  ],
+  auto: {
+    ticket_created: 'استلمت تذكرتك رقم {id}. هنرد عليك في أقرب وقت.',
+    ticket_replied: 'تم الرد على تذكرتك #{id}.',
+    points_added: 'تمت إضافة {value} نقطة لرصيدك 🎉',
+    verified: 'تم توثيق حسابك ✅',
+    welcome: 'أهلاً بيك في مجلس 👋'
+  }
+};
+
+let schemaReady = false;
+async function ensureBotSchema() {
+  if (schemaReady) return;
+  try {
+    await db.execute({ sql: 'CREATE TABLE IF NOT EXISTS bot_config (key TEXT PRIMARY KEY, value TEXT)', args: [] });
+    await db.execute({ sql: 'CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, user_id TEXT, type TEXT, title TEXT, body TEXT, read INTEGER DEFAULT 0, created_at INTEGER)', args: [] });
+    schemaReady = true;
+  } catch (e) {}
+}
+
+async function getBotConfig() {
+  await ensureBotSchema();
+  try {
+    const r = await db.execute({ sql: "SELECT value FROM bot_config WHERE key = 'main'", args: [] });
+    if (r.rows.length && r.rows[0].value) {
+      const saved = JSON.parse(r.rows[0].value);
+      return {
+        welcome: saved.welcome || BOT_DEFAULTS.welcome,
+        canned: Array.isArray(saved.canned) ? saved.canned : BOT_DEFAULTS.canned,
+        auto: Object.assign({}, BOT_DEFAULTS.auto, saved.auto || {})
+      };
+    }
+  } catch (e) {}
+  return BOT_DEFAULTS;
+}
+
+async function notify(userId, type, title, body) {
+  await ensureBotSchema();
+  try {
+    const id = 'N-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    await db.execute({
+      sql: 'INSERT INTO notifications (id, user_id, type, title, body, read, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)',
+      args: [id, userId, type, title, body, Date.now()]
+    });
+    publishUserEvent(userId, { type: 'notification', kind: type, title, body }).catch(() => {});
+  } catch (e) {}
+}
+
+async function handleBotConfig(req, res) {
+  if (req.method === 'GET') {
+    const cfg = await getBotConfig();
+    return res.status(200).json({ ok: true, config: cfg });
+  }
+  if (req.method === 'POST') {
+    const admin = requireAdmin(req, res);
+    if (!admin) return;
+    const body = req.body || {};
+    const next = {
+      welcome: String(body.welcome || BOT_DEFAULTS.welcome).slice(0, 600),
+      canned: (Array.isArray(body.canned) ? body.canned : BOT_DEFAULTS.canned)
+        .filter(c => c && c.q && c.a)
+        .slice(0, 40)
+        .map(c => ({ q: String(c.q).slice(0, 160), a: String(c.a).slice(0, 800) })),
+      auto: Object.assign({}, BOT_DEFAULTS.auto, body.auto || {})
+    };
+    await ensureBotSchema();
+    try {
+      await db.execute({ sql: "INSERT INTO bot_config (key, value) VALUES ('main', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", args: [JSON.stringify(next)] });
+      return res.status(200).json({ ok: true, config: next });
+    } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+  }
+  return res.status(405).json({ ok: false, error: 'Method not allowed' });
+}
+
+async function handleNotifications(req, res) {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  await ensureBotSchema();
+  if (req.method === 'GET') {
+    try {
+      const r = await db.execute({ sql: 'SELECT id, type, title, body, read, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 30', args: [user.sub] });
+      return res.status(200).json({ ok: true, notifications: r.rows });
+    } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+  }
+  if (req.method === 'POST') {
+    const ids = (req.body && Array.isArray(req.body.ids)) ? req.body.ids : null;
+    try {
+      if (ids && ids.length) {
+        for (const id of ids.slice(0, 50)) {
+          await db.execute({ sql: 'UPDATE notifications SET read = 1 WHERE id = ? AND user_id = ?', args: [id, user.sub] });
+        }
+      } else {
+        await db.execute({ sql: 'UPDATE notifications SET read = 1 WHERE user_id = ?', args: [user.sub] });
+      }
+      return res.status(200).json({ ok: true });
+    } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+  }
+  return res.status(405).json({ ok: false, error: 'Method not allowed' });
+}
+
+async function handleAdminBroadcast(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  const admin = requireAdmin(req, res);
+  if (!admin) return;
+  const { userId, content, everyone } = req.body || {};
+  const text = String(content || '').trim().slice(0, 1000);
+  if (!text) return res.status(400).json({ ok: false, error: 'Empty message' });
+  await ensureBotSchema();
+  try {
+    let targets = [];
+    if (everyone) {
+      const r = await db.execute({ sql: 'SELECT id FROM users WHERE id != ? LIMIT 500', args: ['support-bot'] });
+      targets = r.rows.map(x => x.id);
+    } else if (userId) {
+      targets = [userId];
+    }
+    if (!targets.length) return res.status(400).json({ ok: false, error: 'No recipients' });
+    for (const id of targets) await notify(id, 'admin_message', 'رسالة من الإدارة', text);
+    return res.status(200).json({ ok: true, sent: targets.length });
+  } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+}
+
 async function handleSupportTicket(req, res) {
   const user = requireAuth(req, res);
   if (!user) return;
@@ -418,6 +519,11 @@ async function handleSupportTicket(req, res) {
       const id = 'TKT-' + Date.now().toString().slice(-8);
       const now = Date.now();
       await db.execute({ sql: 'INSERT INTO tickets (id, user_id, type, content, status, created_at) VALUES (?, ?, ?, ?, ?, ?)', args: [id, user.sub, type, content.trim(), 'pending', now] });
+      try {
+        const cfg = await getBotConfig();
+        await notify(user.sub, 'ticket_created', 'تذكرة جديدة',
+          (cfg.auto.ticket_created || '').replace('{id}', id));
+      } catch (e) {}
       return res.status(200).json({ ok: true, ticket_id: id });
     } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
   }
@@ -515,6 +621,14 @@ async function handleAdminTickets(req, res) {
     if (!ticketId || !reply) return res.status(400).json({ ok: false, error: 'Missing fields' });
     try {
       await db.execute({ sql: 'UPDATE tickets SET reply = ?, replied_at = ?, status = ? WHERE id = ?', args: [reply.trim().slice(0, 2000), Date.now(), 'replied', ticketId] });
+      try {
+        const t = await db.execute({ sql: 'SELECT user_id FROM tickets WHERE id = ?', args: [ticketId] });
+        if (t.rows.length && t.rows[0].user_id) {
+          const cfg = await getBotConfig();
+          await notify(t.rows[0].user_id, 'ticket_replied', 'تم الرد على تذكرتك',
+            (cfg.auto.ticket_replied || '').replace('{id}', ticketId));
+        }
+      } catch (e) {}
       return res.status(200).json({ ok: true });
     } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
   }
@@ -571,6 +685,9 @@ export default async function handler(req, res) {
   if (route === 'admin/users') return handleAdminUsers(req, res);
   if (route === 'admin/messages') return handleAdminMessages(req, res);
   if (route === 'admin/tickets') return handleAdminTickets(req, res);
+  if (route === 'bot/config') return handleBotConfig(req, res);
+  if (route === 'notifications') return handleNotifications(req, res);
+  if (route === 'admin/broadcast') return handleAdminBroadcast(req, res);
   if (route === 'admin/action') return handleAdminAction(req, res);
 
   return res.status(404).json({ ok: false, error: 'Route not found: ' + route });
