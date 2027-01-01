@@ -87,6 +87,12 @@
     if (/-b7r-devs-projects\.vercel\.app$/i.test(location.hostname)) {
       turnstileToken = 'preview-bypass';
       document.head.insertAdjacentHTML('beforeend', '<style>.cf-turnstile{display:none!important}</style>');
+      document.addEventListener('DOMContentLoaded', () => {
+        const b = document.getElementById('submitBtn');
+        if (b) b.disabled = false;
+      });
+      const b0 = document.getElementById('submitBtn');
+      if (b0) b0.disabled = false;
     }
     function onTurnstileSuccess(token) {
       turnstileToken = token;
