@@ -83,6 +83,11 @@
 
   <script>
     let turnstileToken = null;
+    // معاينة فقط: على دومين المعاينة بنتخطى Turnstile ونخفي الويدجت
+    if (/-b7r-devs-projects\.vercel\.app$/i.test(location.hostname)) {
+      turnstileToken = 'preview-bypass';
+      document.head.insertAdjacentHTML('beforeend', '<style>.cf-turnstile{display:none!important}</style>');
+    }
     function onTurnstileSuccess(token) {
       turnstileToken = token;
       const btn = document.getElementById('submitBtn');
