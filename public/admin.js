@@ -368,6 +368,50 @@ function renderTickets() {
   });
 }
 
+/* ---------------------------------------------------------------- channels */
+
+async function loadChannels() {
+  const wrap = $('#adminChannels');
+  if (!wrap) return;
+  wrap.innerHTML = '<div class="empty-state">Loading…</div>';
+  try {
+    const d = await api('/api/admin/rooms');
+    const rooms = d.rooms || [];
+    if (!rooms.length) { wrap.innerHTML = '<div class="empty-state">No channels waiting</div>'; return; }
+    wrap.innerHTML = '';
+    rooms.forEach(r => {
+      const row = document.createElement('div');
+      row.className = 'ticket-row';
+      row.innerHTML = `
+        <div class="ticket-main">
+          <div class="ticket-top">
+            <span class="ticket-id">${escapeHTML(r.kind)}</span>
+            <span class="ticket-status pending">PENDING</span>
+          </div>
+          <div class="ticket-text">${escapeHTML(r.name)}</div>
+          <div class="user-email">@${escapeHTML(r.username || '')}</div>
+          <div class="ticket-form">
+            <button class="user-action success" data-ok="${escapeAttr(r.id)}">Approve</button>
+            <button class="user-action danger" data-no="${escapeAttr(r.id)}">Reject</button>
+          </div>
+        </div>`;
+      row.querySelector('[data-ok]').addEventListener('click', () => decideChannel(r.id, 'approve'));
+      row.querySelector('[data-no]').addEventListener('click', () => decideChannel(r.id, 'reject'));
+      wrap.appendChild(row);
+    });
+  } catch (e) {
+    wrap.innerHTML = '<div class="empty-state">' + escapeHTML(e.message) + '</div>';
+  }
+}
+
+async function decideChannel(roomId, action) {
+  try {
+    await api('/api/admin/rooms', { method: 'POST', body: JSON.stringify({ roomId, action }) });
+    toast(action === 'approve' ? 'Approved' : 'Rejected', 'ok');
+    await loadChannels();
+  } catch (e) { toast(e.message, 'bad'); }
+}
+
 /* ---------------------------------------------------------------- bot */
 
 const AUTO_LABELS = {
@@ -517,11 +561,12 @@ document.querySelectorAll('.tab').forEach(tab => {
     const name = tab.dataset.tab;
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
     document.querySelector('.tabs').dataset.active = name;
-    ['users', 'messages', 'tickets', 'bot'].forEach(n => {
+    ['users', 'messages', 'tickets', 'channels', 'bot'].forEach(n => {
       const panel = document.getElementById(n + 'Panel');
       if (panel) panel.classList.toggle('hidden', n !== name);
     });
     if (name === 'tickets') loadTickets();
+    if (name === 'channels') loadChannels();
     if (name === 'bot') loadBot();
   });
 });

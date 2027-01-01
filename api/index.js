@@ -434,6 +434,226 @@ async function notify(userId, type, title, body) {
   } catch (e) {}
 }
 
+/* ---------------------------------------------------------------- rooms (channels + groups) */
+
+const DEFAULT_CHANNELS = [
+  { slug: 'updates', name: 'التحديثات' },
+  { slug: 'support', name: 'الدعم' },
+  { slug: 'announcements', name: 'الإعلانات' }
+];
+
+let roomsReady = false;
+async function ensureRoomSchema() {
+  if (roomsReady) return;
+  try {
+    await db.execute({ sql: 'CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, kind TEXT, name TEXT, slug TEXT, owner_id TEXT, status TEXT, created_at INTEGER)', args: [] });
+    await db.execute({ sql: 'CREATE TABLE IF NOT EXISTS room_members (room_id TEXT, user_id TEXT, joined_at INTEGER, PRIMARY KEY (room_id, user_id))', args: [] });
+    await db.execute({ sql: 'CREATE TABLE IF NOT EXISTS room_messages (id TEXT PRIMARY KEY, room_id TEXT, user_id TEXT, content TEXT, reply_to TEXT, is_deleted INTEGER DEFAULT 0, created_at INTEGER)', args: [] });
+    await db.execute({ sql: 'CREATE TABLE IF NOT EXISTS reactions (message_id TEXT, room_id TEXT, user_id TEXT, emoji TEXT, created_at INTEGER, PRIMARY KEY (message_id, user_id, emoji))', args: [] });
+    roomsReady = true;
+  } catch (e) {}
+}
+
+async function seedRoomsFor(userId) {
+  await ensureRoomSchema();
+  const now = Date.now();
+  for (const ch of DEFAULT_CHANNELS) {
+    const id = 'ch-' + ch.slug;
+    await db.execute({ sql: 'INSERT OR IGNORE INTO rooms (id, kind, name, slug, owner_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', args: [id, 'channel', ch.name, ch.slug, '', 'live', now] });
+    await db.execute({ sql: 'INSERT OR IGNORE INTO room_members (room_id, user_id, joined_at) VALUES (?, ?, ?)', args: [id, userId, now] });
+  }
+  const personal = 'ch-me-' + userId;
+  await db.execute({ sql: 'INSERT OR IGNORE INTO rooms (id, kind, name, slug, owner_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', args: [personal, 'channel', 'قناتي', 'me', userId, 'live', now] });
+  await db.execute({ sql: 'INSERT OR IGNORE INTO room_members (room_id, user_id, joined_at) VALUES (?, ?, ?)', args: [personal, userId, now] });
+}
+
+function roomRow(r, extra) {
+  return Object.assign({
+    id: r.id, kind: r.kind, name: r.name, slug: r.slug || '', owner_id: r.owner_id || '',
+    status: r.status || 'live', created_at: Number(r.created_at || 0)
+  }, extra || {});
+}
+
+async function handleRooms(req, res) {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  await ensureRoomSchema();
+
+  if (req.method === 'GET') {
+    try {
+      await seedRoomsFor(user.sub);
+      const mine = await db.execute({ sql: 'SELECT r.* FROM rooms r JOIN room_members m ON m.room_id = r.id WHERE m.user_id = ? ORDER BY r.created_at ASC', args: [user.sub] });
+      const publicLive = await db.execute({ sql: "SELECT * FROM rooms WHERE status = 'live' AND kind = 'channel' AND owner_id != ? AND owner_id != '' LIMIT 100", args: [user.sub] });
+      const pending = await db.execute({ sql: "SELECT * FROM rooms WHERE status = 'pending' AND owner_id = ? LIMIT 50", args: [user.sub] });
+      const ids = {};
+      const out = [];
+      mine.rows.concat(publicLive.rows).forEach(r => {
+        if (ids[r.id]) return;
+        ids[r.id] = 1;
+        out.push(roomRow(r, { mine: r.owner_id === user.sub || true }));
+      });
+      return res.status(200).json({
+        ok: true,
+        channels: out.filter(r => r.kind === 'channel'),
+        groups: out.filter(r => r.kind === 'group'),
+        pending: pending.rows.map(r => roomRow(r))
+      });
+    } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+  }
+
+  if (req.method === 'POST') {
+    const { kind, name, members } = req.body || {};
+    const clean = String(name || '').trim().slice(0, 60);
+    if (!clean) return res.status(400).json({ ok: false, error: 'Name required' });
+    if (kind !== 'channel' && kind !== 'group') return res.status(400).json({ ok: false, error: 'Bad kind' });
+    try {
+      const id = (kind === 'channel' ? 'ch-' : 'gr-') + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      const now = Date.now();
+      const status = kind === 'channel' ? 'pending' : 'live';
+      await db.execute({ sql: 'INSERT INTO rooms (id, kind, name, slug, owner_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', args: [id, kind, clean, '', user.sub, status, now] });
+      await db.execute({ sql: 'INSERT OR IGNORE INTO room_members (room_id, user_id, joined_at) VALUES (?, ?, ?)', args: [id, user.sub, now] });
+      if (kind === 'group' && Array.isArray(members)) {
+        for (const m of members.slice(0, 50)) {
+          if (!m || m === user.sub) continue;
+          await db.execute({ sql: 'INSERT OR IGNORE INTO room_members (room_id, user_id, joined_at) VALUES (?, ?, ?)', args: [id, m, now] });
+        }
+      }
+      return res.status(200).json({ ok: true, room: roomRow({ id, kind, name: clean, owner_id: user.sub, status, created_at: now }), pending: status === 'pending' });
+    } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+  }
+  return res.status(405).json({ ok: false, error: 'Method not allowed' });
+}
+
+async function handleRoomMessages(req, res) {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  await ensureRoomSchema();
+  const url = new URL(req.url, 'http://x');
+  const roomId = (req.query && req.query.room) || url.searchParams.get('room') || '';
+  if (!roomId) return res.status(400).json({ ok: false, error: 'Missing room' });
+
+  if (req.method === 'GET') {
+    try {
+      const r = await db.execute({
+        sql: `SELECT m.*, u.username, u.display_name, u.picture, u.name_color, u.avatar_frame
+              FROM room_messages m LEFT JOIN users u ON u.id = m.user_id
+              WHERE m.room_id = ? ORDER BY m.created_at ASC LIMIT 100`,
+        args: [roomId]
+      });
+      const ids = r.rows.map(x => x.id);
+      let reactions = [];
+      if (ids.length) {
+        const rq = await db.execute({
+          sql: `SELECT message_id, emoji, COUNT(*) as n, GROUP_CONCAT(user_id) as users FROM reactions WHERE room_id = ? GROUP BY message_id, emoji`,
+          args: [roomId]
+        });
+        reactions = rq.rows;
+      }
+      const byMsg = {};
+      reactions.forEach(x => {
+        byMsg[x.message_id] = byMsg[x.message_id] || [];
+        byMsg[x.message_id].push({ emoji: x.emoji, count: Number(x.n || 0), users: String(x.users || '').split(',') });
+      });
+      const messages = r.rows.map(m => ({
+        id: m.id, user_id: m.user_id, username: m.username || '', display_name: m.display_name || m.username || '',
+        picture: m.picture || '', name_color: m.name_color || '', avatar_frame: m.avatar_frame || '',
+        content: m.is_deleted ? 'رسالة اتشالت' : m.content, created_at: Number(m.created_at),
+        reply_to: m.reply_to || '', is_deleted: !!m.is_deleted, reactions: byMsg[m.id] || []
+      }));
+      return res.status(200).json({ ok: true, messages });
+    } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+  }
+
+  if (req.method === 'POST') {
+    const { content, reply_to } = req.body || {};
+    const text = String(content || '').trim().slice(0, 2000);
+    if (!text) return res.status(400).json({ ok: false, error: 'Empty message' });
+    try {
+      const mem = await db.execute({ sql: 'SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ?', args: [roomId, user.sub] });
+      if (!mem.rows.length) return res.status(403).json({ ok: false, error: 'Not a member' });
+      const id = 'rm-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      const now = Date.now();
+      await db.execute({ sql: 'INSERT INTO room_messages (id, room_id, user_id, content, reply_to, is_deleted, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)', args: [id, roomId, user.sub, text, reply_to || '', now] });
+      const u = await db.execute({ sql: 'SELECT username, display_name, picture, name_color, avatar_frame FROM users WHERE id = ?', args: [user.sub] });
+      const row = u.rows[0] || {};
+      return res.status(200).json({ ok: true, message: {
+        id, user_id: user.sub, username: row.username || '', display_name: row.display_name || row.username || '',
+        picture: row.picture || '', name_color: row.name_color || '', avatar_frame: row.avatar_frame || '',
+        content: text, created_at: now, reply_to: reply_to || '', reactions: []
+      } });
+    } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+  }
+  return res.status(405).json({ ok: false, error: 'Method not allowed' });
+}
+
+async function handleReaction(req, res) {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  await ensureRoomSchema();
+  const { messageId, roomId, emoji } = req.body || {};
+  const e = String(emoji || '').slice(0, 8);
+  if (!messageId || !e) return res.status(400).json({ ok: false, error: 'Missing fields' });
+  try {
+    const exists = await db.execute({ sql: 'SELECT 1 FROM reactions WHERE message_id = ? AND user_id = ? AND emoji = ?', args: [messageId, user.sub, e] });
+    if (exists.rows.length) {
+      await db.execute({ sql: 'DELETE FROM reactions WHERE message_id = ? AND user_id = ? AND emoji = ?', args: [messageId, user.sub, e] });
+      return res.status(200).json({ ok: true, active: false });
+    }
+    await db.execute({ sql: 'INSERT INTO reactions (message_id, room_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?, ?)', args: [messageId, roomId || '', user.sub, e, Date.now()] });
+    return res.status(200).json({ ok: true, active: true });
+  } catch (err) { return res.status(500).json({ ok: false, error: err.message }); }
+}
+
+async function handleRoomMembers(req, res) {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  await ensureRoomSchema();
+  const url = new URL(req.url, 'http://x');
+  const roomId = (req.query && req.query.room) || url.searchParams.get('room') || '';
+  if (!roomId) return res.status(400).json({ ok: false, error: 'Missing room' });
+  try {
+    const r = await db.execute({
+      sql: `SELECT u.id, u.username, u.display_name, u.picture, u.role, u.verified, u.points, u.name_color, u.avatar_frame
+            FROM room_members m JOIN users u ON u.id = m.user_id WHERE m.room_id = ? LIMIT 200`,
+      args: [roomId]
+    });
+    return res.status(200).json({ ok: true, members: r.rows.map(u => ({
+      id: u.id, username: u.username, display_name: u.display_name || u.username, picture: u.picture || '',
+      role: u.role, verified: !!u.verified, points: Number(u.points || 0),
+      name_color: u.name_color || '', avatar_frame: u.avatar_frame || ''
+    })) });
+  } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+}
+
+async function handleAdminRooms(req, res) {
+  const admin = requireAdmin(req, res);
+  if (!admin) return;
+  await ensureRoomSchema();
+  if (req.method === 'GET') {
+    try {
+      const r = await db.execute({ sql: "SELECT r.*, u.username, u.display_name FROM rooms r LEFT JOIN users u ON u.id = r.owner_id WHERE r.status = 'pending' ORDER BY r.created_at DESC LIMIT 100", args: [] });
+      return res.status(200).json({ ok: true, rooms: r.rows.map(x => roomRow(x, { username: x.username || '', display_name: x.display_name || '' })) });
+    } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+  }
+  if (req.method === 'POST') {
+    const { roomId, action } = req.body || {};
+    if (!roomId || (action !== 'approve' && action !== 'reject')) return res.status(400).json({ ok: false, error: 'Bad request' });
+    try {
+      await db.execute({ sql: 'UPDATE rooms SET status = ? WHERE id = ?', args: [action === 'approve' ? 'live' : 'rejected', roomId] });
+      try {
+        const r = await db.execute({ sql: 'SELECT owner_id, name FROM rooms WHERE id = ?', args: [roomId] });
+        if (r.rows.length && r.rows[0].owner_id) {
+          await notify(r.rows[0].owner_id, action === 'approve' ? 'channel_approved' : 'channel_rejected',
+            action === 'approve' ? 'قناتك اتفعلت' : 'قناتك اترفضت', r.rows[0].name);
+        }
+      } catch (e) {}
+      return res.status(200).json({ ok: true });
+    } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+  }
+  return res.status(405).json({ ok: false, error: 'Method not allowed' });
+}
+
 async function handleBotConfig(req, res) {
   if (req.method === 'GET') {
     const cfg = await getBotConfig();
@@ -688,6 +908,11 @@ export default async function handler(req, res) {
   if (route === 'bot/config') return handleBotConfig(req, res);
   if (route === 'notifications') return handleNotifications(req, res);
   if (route === 'admin/broadcast') return handleAdminBroadcast(req, res);
+  if (route === 'rooms') return handleRooms(req, res);
+  if (route === 'rooms/messages') return handleRoomMessages(req, res);
+  if (route === 'rooms/members') return handleRoomMembers(req, res);
+  if (route === 'reactions') return handleReaction(req, res);
+  if (route === 'admin/rooms') return handleAdminRooms(req, res);
   if (route === 'admin/action') return handleAdminAction(req, res);
 
   return res.status(404).json({ ok: false, error: 'Route not found: ' + route });

@@ -107,6 +107,37 @@
           verified: 'تم توثيق حسابك ✅'
         }
       },
+      rooms: [
+        { id: 'ch-updates', kind: 'channel', name: 'التحديثات', slug: 'updates', owner_id: '', status: 'live', created_at: NOW - 86400000 * 30 },
+        { id: 'ch-support', kind: 'channel', name: 'الدعم', slug: 'support', owner_id: '', status: 'live', created_at: NOW - 86400000 * 30 },
+        { id: 'ch-announce', kind: 'channel', name: 'الإعلانات', slug: 'announcements', owner_id: '', status: 'live', created_at: NOW - 86400000 * 30 },
+        { id: 'ch-me', kind: 'channel', name: 'قناتي', slug: 'me', owner_id: 'u-me', status: 'live', created_at: NOW - 86400000 * 20 },
+        { id: 'gr-design', kind: 'group', name: 'فريق التصميم', slug: '', owner_id: 'u-sara', status: 'live', created_at: NOW - 86400000 * 10 }
+      ],
+      roomMessages: {
+        'ch-updates': [
+          { id: 'rm1', user_id: 'u-omar', content: 'نزل تحديث جديد للواجهة، جرّبوه وقولولي رأيكم.', created_at: NOW - 7200000 },
+          { id: 'rm2', user_id: 'u-me', content: 'شغال تمام عندي 👍', created_at: NOW - 5400000 }
+        ],
+        'ch-support': [
+          { id: 'rm3', user_id: 'u-noura', content: 'لو حد عنده مشكلة في تسجيل الدخول يكتب هنا.', created_at: NOW - 3600000 }
+        ],
+        'ch-announce': [
+          { id: 'rm4', user_id: 'u-sara', content: 'اجتماع الأسبوع يوم الأحد الساعة ٨ مساءً.', created_at: NOW - 10800000 }
+        ],
+        'ch-me': [
+          { id: 'rm5', user_id: 'u-me', content: 'هكتب هنا أي حاجة تخص شغلي.', created_at: NOW - 1800000 }
+        ],
+        'gr-design': [
+          { id: 'rm6', user_id: 'u-sara', content: 'نجمع الأفكار النهاردة ونقرر بكرة.', created_at: NOW - 900000 },
+          { id: 'rm7', user_id: 'u-omar', content: 'معايا ٣ اتجاهات جاهزة.', created_at: NOW - 600000 }
+        ]
+      },
+      reactions: [
+        { messageId: 'rm1', roomId: 'ch-updates', userId: 'u-me', emoji: '👍', created_at: NOW - 6000000 },
+        { messageId: 'rm1', roomId: 'ch-updates', userId: 'u-sara', emoji: '👍', created_at: NOW - 5000000 },
+        { messageId: 'rm6', roomId: 'gr-design', userId: 'u-noura', emoji: '🔥', created_at: NOW - 800000 }
+      ],
       seq: 100
     };
   }
@@ -116,6 +147,7 @@
   if (!db || !db.users || !db.users.length) { db = seed(); persist(); }
   if (!db.notifications) db.notifications = [];
   if (!db.bot) db.bot = seed().bot;
+  if (!db.rooms) { var sd = seed(); db.rooms = sd.rooms; db.roomMessages = sd.roomMessages; db.reactions = sd.reactions; }
 
   function persist() {
     try { localStorage.setItem(LS, JSON.stringify(db)); } catch (e) {}
@@ -383,6 +415,105 @@
                                   : (data.userId ? [data.userId] : []);
       targets.forEach(function (id) { notify(id, 'admin_message', 'رسالة من الإدارة', msgText); });
       return Promise.resolve(reply(200, { ok: true, sent: targets.length }));
+    }
+
+    /* ---- rooms: channels + groups ---- */
+    if (path === '/api/rooms' && method === 'GET') {
+      var vis = db.rooms.filter(function (r) {
+        return r.status === 'live' || (r.owner_id === db.meId);
+      });
+      return Promise.resolve(reply(200, {
+        ok: true,
+        channels: vis.filter(function (r) { return r.kind === 'channel'; }),
+        groups: vis.filter(function (r) { return r.kind === 'group'; }),
+        pending: db.rooms.filter(function (r) { return r.status === 'pending' && r.owner_id === db.meId; })
+      }));
+    }
+    if (path === '/api/rooms' && method === 'POST') {
+      var rn = String(data.name || '').trim().slice(0, 60);
+      if (!rn) return Promise.resolve(reply(400, { ok: false, error: 'Name required' }));
+      var isGroup = data.kind === 'group';
+      var room = {
+        id: (isGroup ? 'gr-' : 'ch-') + Date.now().toString(36),
+        kind: isGroup ? 'group' : 'channel',
+        name: rn, slug: '', owner_id: db.meId,
+        status: isGroup ? 'live' : 'pending',
+        created_at: Date.now()
+      };
+      db.rooms.push(room);
+      db.roomMessages[room.id] = [];
+      persist();
+      return Promise.resolve(reply(200, { ok: true, room: room, pending: room.status === 'pending' }));
+    }
+    if (path === '/api/rooms/messages') {
+      var rid = query.room || '';
+      if (!rid) return Promise.resolve(reply(400, { ok: false, error: 'Missing room' }));
+      if (method === 'POST') {
+        var txt = String(data.content || '').trim().slice(0, 2000);
+        if (!txt) return Promise.resolve(reply(400, { ok: false, error: 'Empty message' }));
+        var meU = me();
+        var rm = {
+          id: nextId('rm'), user_id: meU.id, username: meU.username, display_name: meU.display_name,
+          picture: meU.picture || '', name_color: meU.name_color || '', avatar_frame: meU.avatar_frame || '',
+          content: txt, created_at: Date.now(), reply_to: data.reply_to || '', reactions: []
+        };
+        (db.roomMessages[rid] = db.roomMessages[rid] || []).push(rm);
+        persist();
+        return Promise.resolve(reply(200, { ok: true, message: rm }));
+      }
+      var list = (db.roomMessages[rid] || []).map(function (m) {
+        var u = findUser(m.user_id) || {};
+        return Object.assign({}, m, {
+          username: m.username || u.username || '',
+          display_name: m.display_name || u.display_name || u.username || '',
+          picture: m.picture || u.picture || '',
+          name_color: m.name_color || u.name_color || '',
+          avatar_frame: m.avatar_frame || u.avatar_frame || '',
+          reactions: db.reactions.filter(function (x) { return x.messageId === m.id; })
+            .reduce(function (acc, x) {
+              var hit = acc.filter(function (a) { return a.emoji === x.emoji; })[0];
+              if (hit) { hit.count++; hit.users.push(x.userId); }
+              else acc.push({ emoji: x.emoji, count: 1, users: [x.userId] });
+              return acc;
+            }, [])
+        });
+      });
+      return Promise.resolve(reply(200, { ok: true, messages: list }));
+    }
+    if (path === '/api/rooms/members') {
+      var members = db.users.map(function (u) {
+        return { id: u.id, username: u.username, display_name: u.display_name, picture: u.picture || '',
+                 role: u.role, verified: !!u.verified, points: Number(u.points || 0),
+                 name_color: u.name_color || '', avatar_frame: u.avatar_frame || '' };
+      });
+      return Promise.resolve(reply(200, { ok: true, members: members }));
+    }
+    if (path === '/api/reactions' && method === 'POST') {
+      var mid = data.messageId, em = String(data.emoji || '').slice(0, 8);
+      if (!mid || !em) return Promise.resolve(reply(400, { ok: false, error: 'Missing fields' }));
+      var idx = -1;
+      db.reactions.forEach(function (r, i) {
+        if (r.messageId === mid && r.userId === db.meId && r.emoji === em) idx = i;
+      });
+      if (idx >= 0) { db.reactions.splice(idx, 1); persist(); return Promise.resolve(reply(200, { ok: true, active: false })); }
+      db.reactions.push({ messageId: mid, roomId: data.roomId || '', userId: db.meId, emoji: em, created_at: Date.now() });
+      persist();
+      return Promise.resolve(reply(200, { ok: true, active: true }));
+    }
+    if (path === '/api/admin/rooms') {
+      if (method === 'GET') {
+        var pend = db.rooms.filter(function (r) { return r.status === 'pending'; }).map(function (r) {
+          var o = findUser(r.owner_id) || {};
+          return Object.assign({}, r, { username: o.username || '', display_name: o.display_name || '' });
+        });
+        return Promise.resolve(reply(200, { ok: true, rooms: pend }));
+      }
+      var target = db.rooms.filter(function (r) { return r.id === data.roomId; })[0];
+      if (!target) return Promise.resolve(reply(404, { ok: false, error: 'Room not found' }));
+      target.status = data.action === 'approve' ? 'live' : 'rejected';
+      notify(target.owner_id, 'channel_' + target.status, 'قناتك', target.name + ' — ' + target.status);
+      persist();
+      return Promise.resolve(reply(200, { ok: true }));
     }
 
     /* ---- realtime token (unused: Ably is stubbed) ---- */

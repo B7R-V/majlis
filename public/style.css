@@ -167,7 +167,7 @@ svg { display: block; flex-shrink: 0; }
 
 .toast {
   position: fixed;
-  bottom: 22px;
+  bottom: 96px;
   left: 50%;
   transform: translate(-50%, 90px);
   padding: 9px 16px;

@@ -57,7 +57,9 @@ const state = {
   starInterval: null,
   viewedUserId: null,
   isSending: false,
-  lastSentAt: 0
+  lastSentAt: 0,
+  rooms: { channels: [], groups: [], pending: [] },
+  activeRoom: null
 };
 
 function parseOwnedItems(raw) {
@@ -242,6 +244,7 @@ function switchTabDirect(tab) {
 }
 
 function openChat(type) {
+  state.activeRoom = null;
   if (state.pollInterval) {
     clearInterval(state.pollInterval);
     state.pollInterval = null;
@@ -313,6 +316,157 @@ function openChat(type) {
   }
 }
 
+async function loadRooms() {
+  try {
+    const d = await api('/api/rooms');
+    state.rooms = { channels: d.channels || [], groups: d.groups || [], pending: d.pending || [] };
+  } catch (e) {
+    state.rooms = { channels: [], groups: [], pending: [] };
+  }
+  if (state.activeScreen === 'chats') renderChatsScreen();
+}
+
+function roomRow(r) {
+  const kind = r.kind === 'group' ? 'مجموعة' : 'قناة';
+  const badge = r.status === 'pending' ? ' <span class="channel-tag">قيد المراجعة</span>' : '';
+  return `
+    <div class="item room-item" data-room="${escapeHTML(r.id)}" data-name="${escapeHTML(r.name)}">
+      <div class="item-avatar group">#</div>
+      <div class="item-content">
+        <div class="item-row-1">
+          <span class="item-name">${escapeHTML(r.name)}${badge}</span>
+          <span class="item-time">${kind}</span>
+        </div>
+        <div class="item-row-2"><span class="item-preview">${r.status === 'pending' ? 'بانتظار موافقة الإدارة' : 'اضغط للدخول'}</span></div>
+      </div>
+    </div>`;
+}
+
+async function openRoom(roomId, name) {
+  if (state.pollInterval) { clearInterval(state.pollInterval); state.pollInterval = null; }
+  state.activeScreen = 'chat';
+  state.activeChat = 'room';
+  state.activeRoom = { id: roomId, name: name || '' };
+  state.messages = new Map();
+  state.lastTimestamp = 0;
+  state.replyTarget = null;
+
+  $$('.screen').forEach(x => x.classList.remove('active'));
+  const chatScreen = $('#screen-chat');
+  if (chatScreen) chatScreen.classList.add('active');
+  const nav = $('#bottomNav');
+  if (nav) nav.style.display = 'none';
+
+  const topBar = $('#chatTopBar');
+  if (topBar) {
+    topBar.innerHTML = `
+      <button class="icon-btn" onclick="switchTab('chats')">
+        <svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+      </button>
+      <div class="item-avatar group" style="width:38px;height:38px;font-size:18px;">#</div>
+      <div class="header-text">
+        <div class="header-name">${escapeHTML(name || '')}</div>
+        <div class="header-sub"><span class="dot-online"></span>غرفة</div>
+      </div>
+      <button class="icon-btn" id="roomMembersBtn" title="الأعضاء">
+        <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>
+      </button>`;
+  }
+  const membersBtn = $('#roomMembersBtn');
+  if (membersBtn) membersBtn.addEventListener('click', () => openMembers(roomId, name));
+
+  const messagesEl = $('#messages');
+  if (messagesEl) messagesEl.innerHTML = '';
+  const replyBar = $('#replyBar');
+  if (replyBar) replyBar.classList.add('hidden');
+  const closedBanner = $('#chatClosedBanner');
+  if (closedBanner) closedBanner.classList.add('hidden');
+
+  await loadRoomMessages();
+}
+
+async function loadRoomMessages() {
+  if (!state.activeRoom) return;
+  try {
+    const d = await api('/api/rooms/messages?room=' + encodeURIComponent(state.activeRoom.id));
+    const container = $('#messages');
+    if (container) container.innerHTML = '';
+    state.messages = new Map();
+    (d.messages || []).forEach(m => renderMessage(m, false));
+  } catch (e) {
+    toast(e.message, 'bad');
+  }
+}
+
+function openMembers(roomId, name) {
+  const old = document.getElementById('membersSheet');
+  if (old) { old.remove(); return; }
+  const sheet = document.createElement('div');
+  sheet.className = 'members-sheet';
+  sheet.id = 'membersSheet';
+  sheet.innerHTML = `<div class="ms-head"><span>${escapeHTML(name || '')}</span><button class="icon-btn" id="msClose">×</button></div><div class="ms-body">جاري التحميل…</div>`;
+  document.getElementById('screen-chat').appendChild(sheet);
+  sheet.querySelector('#msClose').addEventListener('click', () => sheet.remove());
+  api('/api/rooms/members?room=' + encodeURIComponent(roomId)).then(d => {
+    const body = sheet.querySelector('.ms-body');
+    const members = d.members || [];
+    body.innerHTML = members.length ? members.map(u => {
+      const colorCls = u.name_color ? ((getItemById(u.name_color) || {}).cls || '') : '';
+      const frameCls = u.avatar_frame ? ((getItemById(u.avatar_frame) || {}).cls || '') : '';
+      return `<div class="ms-row">
+        <div class="msg-avatar ${frameCls}"><img src="${escapeHTML(getUserAvatar(u))}" alt=""></div>
+        <div class="ms-name ${colorCls}">${escapeHTML(u.display_name || u.username)}</div>
+        ${u.verified ? '<span class="ms-check">✓</span>' : ''}
+      </div>`;
+    }).join('') : '<div class="empty-state">مفيش أعضاء</div>';
+  }).catch(e => { sheet.querySelector('.ms-body').textContent = e.message; });
+}
+
+function openCreateRoom(kind) {
+  const old = document.getElementById('createSheet');
+  if (old) { old.remove(); return; }
+  const sheet = document.createElement('div');
+  sheet.className = 'create-sheet';
+  sheet.id = 'createSheet';
+  sheet.innerHTML = `
+    <div class="cs-card">
+      <div class="cs-title">${kind === 'group' ? 'مجموعة جديدة' : 'قناة جديدة'}</div>
+      <input class="field" id="csName" placeholder="الاسم" maxlength="60">
+      <input class="field" id="csMembers" placeholder="أعضاء باليوزرنيم، بينهم فاصلة" ${kind === 'group' ? '' : 'style="display:none"'}>
+      <div class="cs-actions">
+        <button class="btn-ghost" id="csCancel">إلغاء</button>
+        <button class="btn-primary" id="csCreate">إنشاء</button>
+      </div>
+      ${kind === 'channel' ? '<div class="cs-note">القناة بتظهر بعد موافقة الإدارة.</div>' : ''}
+    </div>`;
+  document.body.appendChild(sheet);
+  sheet.querySelector('#csCancel').addEventListener('click', () => sheet.remove());
+  sheet.querySelector('#csCreate').addEventListener('click', async (e) => {
+    const name = sheet.querySelector('#csName').value.trim();
+    if (!name) return;
+    e.target.disabled = true;
+    try {
+      let members = [];
+      if (kind === 'group') {
+        const raw = sheet.querySelector('#csMembers').value.split(',').map(x => x.trim()).filter(Boolean);
+        for (const uname of raw.slice(0, 20)) {
+          try {
+            const d = await api('/api/users?q=' + encodeURIComponent(uname.replace('@', '')));
+            if (d.users && d.users[0]) members.push(d.users[0].id);
+          } catch (err) {}
+        }
+      }
+      const res = await api('/api/rooms', { method: 'POST', body: JSON.stringify({ kind, name, members }) });
+      toast(res.pending ? 'اتعملت، وبانتظار موافقة الإدارة' : 'تم الإنشاء', 'ok');
+      sheet.remove();
+      await loadRooms();
+    } catch (err) {
+      toast(err.message, 'bad');
+      e.target.disabled = false;
+    }
+  });
+}
+
 function renderChatsScreen() {
   const listEl = $('#chatsList');
   if (!listEl) return;
@@ -342,7 +496,24 @@ function renderChatsScreen() {
       </div>
     </div>
     <div id="dmsList"></div>
+    ${state.rooms.channels.length ? `
+      <div class="sect-row"><span class="sect">القنوات</span><button class="sect-add" data-new="channel">+</button></div>
+      ${state.rooms.channels.map(roomRow).join('')}
+    ` : ''}
+    ${state.rooms.groups.length ? `
+      <div class="sect-row"><span class="sect">المجموعات</span><button class="sect-add" data-new="group">+</button></div>
+      ${state.rooms.groups.map(roomRow).join('')}
+    ` : `
+      <div class="sect-row"><span class="sect">المجموعات</span><button class="sect-add" data-new="group">+</button></div>
+    `}
   `;
+
+  listEl.querySelectorAll('[data-room]').forEach(el => {
+    el.addEventListener('click', () => openRoom(el.dataset.room, el.dataset.name));
+  });
+  listEl.querySelectorAll('[data-new]').forEach(el => {
+    el.addEventListener('click', (e) => { e.stopPropagation(); openCreateRoom(el.dataset.new); });
+  });
 }
 
 function renderMessage(m, isBotMsg) {
@@ -393,6 +564,10 @@ function renderMessage(m, isBotMsg) {
     buttonsHTML += '</div>';
   }
   
+  const reactionsHTML = (m.reactions && m.reactions.length)
+    ? `<div class="msg-reactions">${m.reactions.map(r => `<button class="react" data-emoji="${escapeHTML(r.emoji)}">${escapeHTML(r.emoji)}<span>${r.count}</span></button>`).join('')}</div>`
+    : '';
+
   const contentHTML = escapeHTML(m.content || '').replace(/\n/g, '<br>');
   const clickAttr = (!isBotMsg) ? `onclick="setReply('${m.id}')"` : '';
   
@@ -405,10 +580,48 @@ function renderMessage(m, isBotMsg) {
         ${contentHTML}
         ${buttonsHTML}
       </div>
-      <div class="msg-time">${formatTime(m.created_at || Date.now())}</div>
+      ${reactionsHTML}
+      <div class="msg-time">${formatTime(m.created_at || Date.now())}${state.activeRoom ? '<button class="react-add" title="تفاعل">+</button>' : ''}</div>
     </div>
   `;
   
+  const addBtn = el.querySelector('.react-add');
+  if (addBtn) {
+    addBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const existing = document.getElementById('quickReact');
+      if (existing) existing.remove();
+      const strip = document.createElement('div');
+      strip.className = 'quick-react';
+      strip.id = 'quickReact';
+      ['👍','❤️','😂','🔥','🙏','👀','🎉','💯'].forEach(em => {
+        const b = document.createElement('button');
+        b.textContent = em;
+        b.addEventListener('click', async (ev) => {
+          ev.stopPropagation();
+          strip.remove();
+          try {
+            await api('/api/reactions', { method: 'POST', body: JSON.stringify({ messageId: m.id, roomId: state.activeRoom.id, emoji: em }) });
+            await loadRoomMessages();
+          } catch (err) { toast(err.message, 'bad'); }
+        });
+        strip.appendChild(b);
+      });
+      document.getElementById('screen-chat').appendChild(strip);
+    });
+  }
+
+  el.querySelectorAll('.react').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (!state.activeRoom) return;
+      try {
+        await api('/api/reactions', { method: 'POST', body: JSON.stringify({ messageId: m.id, roomId: state.activeRoom.id, emoji: btn.dataset.emoji }) });
+        await loadRoomMessages();
+      } catch (err) { toast(err.message, 'bad'); }
+    });
+  });
+
   const container = $('#messages');
   if (container) container.appendChild(el);
   state.messages.set(m.id, m);
@@ -488,7 +701,7 @@ async function sendMessage() {
   if (!state.chatOpen) { toast('الشات مغلق حالياً', 'bad'); return; }
 
   /* rate limit: one message every 3 seconds in the public room */
-  if (state.activeChat === 'general') {
+  if (state.activeChat === 'general' && !state.activeRoom) {
     const wait = 3000 - (Date.now() - state.lastSentAt);
     if (wait > 0) {
       toast('استنى ' + Math.ceil(wait / 1000) + ' ثانية بين الرسايل', 'bad');
@@ -503,8 +716,9 @@ async function sendMessage() {
   try {
     const body = { content };
     if (state.replyTarget) body.reply_to = state.replyTarget.id;
-    
-    const data = await api('/api/messages', { method: 'POST', body: JSON.stringify(body) });
+
+    const endpoint = state.activeRoom ? '/api/rooms/messages?room=' + encodeURIComponent(state.activeRoom.id) : '/api/messages';
+    const data = await api(endpoint, { method: 'POST', body: JSON.stringify(body) });
     
     state.lastSentAt = Date.now();
     inputEl.value = '';
@@ -1491,6 +1705,7 @@ function init() {
   initAbly();
   loadBotConfig();
   loadNotifications();
+  loadRooms();
 }
 
 document.addEventListener('DOMContentLoaded', init);
