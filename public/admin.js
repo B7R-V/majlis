@@ -154,6 +154,7 @@ function renderUsers() {
 
     let actionsHTML = '';
     if (canEdit) {
+      actionsHTML += `<button class="user-action points" data-a="points" data-id="${escapeAttr(u.id)}">+ Points</button>`;
       actionsHTML += `<button class="user-action danger" data-a="ban" data-id="${escapeAttr(u.id)}">${u.banned ? 'Unban' : 'Ban'}</button>`;
       actionsHTML += `<button class="user-action warn" data-a="mute" data-id="${escapeAttr(u.id)}">${u.muted ? 'Unmute' : 'Mute'}</button>`;
       if (me.role === 'owner') {
@@ -167,6 +168,7 @@ function renderUsers() {
       <div class="user-info-block">
         <div class="user-name-row">
           <span>${escapeHTML(u.display_name || u.username)}</span>
+          <span class="user-points">${Number(u.points || 0).toLocaleString()} pts</span>
         </div>
         <div class="user-email">@${escapeHTML(u.username)}${u.email ? ' • ' + escapeHTML(u.email) : ''}</div>
         <div class="user-tags">${tags.join('')}</div>
@@ -180,6 +182,8 @@ function renderUsers() {
         const id = btn.dataset.id;
         const u = allUsers.find(x => x.id === id);
         if (!u) return;
+
+        if (action === 'points') { togglePointsForm(card, u); return; }
 
         let value;
         if (action === 'ban') value = !u.banned;
@@ -204,6 +208,51 @@ function renderUsers() {
 
     usersList.appendChild(card);
   });
+}
+
+function togglePointsForm(card, u) {
+  const existing = card.querySelector('.points-form');
+  if (existing) { existing.remove(); return; }
+
+  const form = document.createElement('div');
+  form.className = 'points-form';
+  form.innerHTML = `
+    <input class="points-input" type="number" min="1" step="1" value="100" inputmode="numeric" aria-label="Amount">
+    <div class="points-quick">
+      <button type="button" data-q="50">+50</button>
+      <button type="button" data-q="100">+100</button>
+      <button type="button" data-q="500">+500</button>
+    </div>
+    <button type="button" class="points-apply">Add points</button>
+  `;
+
+  const input = form.querySelector('.points-input');
+  const apply = form.querySelector('.points-apply');
+
+  form.querySelectorAll('[data-q]').forEach(b => {
+    b.addEventListener('click', () => { input.value = b.dataset.q; input.focus(); });
+  });
+
+  apply.addEventListener('click', async () => {
+    const amount = Math.floor(Number(input.value));
+    if (!amount || amount < 1) { toast('Enter 1 or more', 'bad'); return; }
+    apply.disabled = true;
+    try {
+      await api('/api/admin/action', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'add_points', userId: u.id, value: amount }),
+      });
+      toast('+' + amount + ' to ' + (u.display_name || u.username), 'ok');
+      await loadAll();
+    } catch (e) {
+      toast(e.message, 'bad');
+      apply.disabled = false;
+    }
+  });
+
+  card.appendChild(form);
+  input.focus();
+  input.select();
 }
 
 function renderMessages() {

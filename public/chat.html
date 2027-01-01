@@ -14,6 +14,37 @@
 
 <div class="app">
   <div class="screens">
+    <div class="screen" id="screen-chat">
+      <div class="top-bar" id="chatTopBar"></div>
+      <div class="chat-closed-banner hidden" id="chatClosedBanner">
+        <div class="banner-content">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M4.93 4.93l14.14 14.14"/></svg>
+          <span>الشات مغلق حالياً من الإدارة 🛑</span>
+        </div>
+      </div>
+      <div class="messages" id="messages"></div>
+      <div class="chat-foot">
+      <div class="typing-bar hidden" id="typingBar">
+        <div class="typing-content" id="typingContent"></div>
+      </div>
+      <div class="reply-bar hidden" id="replyBar">
+        <div class="reply-content">
+          <div class="reply-label">↪ رد على <span id="replyName"></span></div>
+          <div class="reply-text" id="replyText"></div>
+        </div>
+        <button class="icon-btn" id="cancelReply">
+          <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="composer" id="composer">
+        <textarea id="messageInput" placeholder="اكتب رسالة..." rows="1" maxlength="2000"></textarea>
+        <button type="button" class="send-btn" id="sendBtn">
+          <svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+        </button>
+      </div>
+      </div>
+    </div>
+
 
     <div class="screen active" id="screen-chats">
       <div class="top-bar">
@@ -36,6 +67,12 @@
         <div id="searchResults" class="search-results hidden"></div>
       </div>
       <div class="scroll" id="chatsList"></div>
+    </div>
+
+    <div class="thread-empty">
+      <div class="te-mark">#</div>
+      <div class="te-title">اختار محادثة</div>
+      <div class="te-sub">افتح شات من القايمة، أو ابدأ من البحث فوق</div>
     </div>
 
     <div class="screen" id="screen-channels">
@@ -114,35 +151,6 @@
         <h1>تذاكراتي</h1>
       </div>
       <div class="scroll" id="ticketsContent" style="padding:16px;"></div>
-    </div>
-
-    <div class="screen" id="screen-chat">
-      <div class="top-bar" id="chatTopBar"></div>
-      <div class="chat-closed-banner hidden" id="chatClosedBanner">
-        <div class="banner-content">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M4.93 4.93l14.14 14.14"/></svg>
-          <span>الشات مغلق حالياً من الإدارة 🛑</span>
-        </div>
-      </div>
-      <div class="messages" id="messages"></div>
-      <div class="typing-bar hidden" id="typingBar">
-        <div class="typing-content" id="typingContent"></div>
-      </div>
-      <div class="reply-bar hidden" id="replyBar">
-        <div class="reply-content">
-          <div class="reply-label">↪ رد على <span id="replyName"></span></div>
-          <div class="reply-text" id="replyText"></div>
-        </div>
-        <button class="icon-btn" id="cancelReply">
-          <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
-        </button>
-      </div>
-      <div class="composer" id="composer">
-        <textarea id="messageInput" placeholder="اكتب رسالة..." rows="1" maxlength="2000"></textarea>
-        <button type="button" class="send-btn" id="sendBtn">
-          <svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
-        </button>
-      </div>
     </div>
 
     <div class="screen" id="screen-edit-profile">
