@@ -58,6 +58,27 @@ async function handleLogin(req, res) {
     return res.status(403).json({ ok: false, error: 'فشل التحقق الأمني (Cloudflare)، جرب تاني.' });
   }
 
+  // معاينة فقط: حساب تجريبي test / proot على دومين المعاينة، بيتشال قبل الدمج
+  if (isPreviewHost(req.headers.host) && email === 'test' && password === 'proot') {
+    const testId = 'test:preview';
+    const nowTs = Date.now();
+    try {
+      const ex = await db.execute({ sql: 'SELECT id FROM users WHERE id = ?', args: [testId] });
+      if (!ex.rows.length) {
+        await db.execute({
+          sql: `INSERT INTO users (id, email, username, display_name, picture, bio, role, verified, banned, muted, created_at, last_seen, username_changed_at, name_changed_at, points)
+                VALUES (?, ?, ?, ?, '', '', 'user', 1, 0, 0, ?, ?, 0, 0, 500)`,
+          args: [testId, 'test@preview.local', 'test', 'test', nowTs, nowTs],
+        });
+      }
+    } catch (e) {}
+    const testToken = jwt.sign({ sub: testId, username: 'test', email: 'test@preview.local', role: 'user', verified: true, isAdmin: false, picture: null }, process.env.JWT_SECRET, { expiresIn: '30d' });
+    return res.status(200).json({
+      ok: true, token: testToken,
+      user: { id: testId, username: 'test', display_name: 'test', email: 'test@preview.local', picture: null, cover: '', bio: '', role: 'user', verified: true, isAdmin: false, banned: false, muted: false, points: 500, name_color: '', avatar_frame: '', owned_items: '[]' },
+    });
+  }
+
   const admins = loadAdmins();
   const lower = email.toLowerCase().trim();
   let account = null, username = null;
