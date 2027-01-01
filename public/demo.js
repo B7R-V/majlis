@@ -1,0 +1,495 @@
+/* ============================================================================
+   مجلس — demo mode
+   ----------------------------------------------------------------------------
+   Turns the real app into a working demo with no backend: wraps window.fetch,
+   answers every /api/* call the app makes with fake JSON, keeps state in memory
+   and in localStorage, and stubs Ably so realtime bits (typing, new messages,
+   points events) still feel alive.
+
+   Load it only on preview hosts. It never touches the network.
+   ============================================================================ */
+(function () {
+  if (window.__majlisDemo) return;
+  window.__majlisDemo = true;
+
+  var LS = 'majlis_demo_v1';
+  var TOKEN = 'demo-token';
+  var NOW = Date.now();
+  var MIN = 60000;
+
+  /* ---------------------------------------------------------------- state */
+
+  function seed() {
+    var users = [
+      { id: 'u-me', username: 'b7r', display_name: 'B7R', email: 'b7r@majlis.demo', picture: '',
+        bio: 'ببني حاجات صغيرة على النت.', role: 'owner', verified: true, banned: false, muted: false,
+        points: 1240, name_color: '', avatar_frame: '', owned_items: '["nc-cyan","fr-gold"]',
+        streak: 4, last_checkin: NOW - 86400000, created_at: NOW - 86400000 * 40,
+        username_changed_at: 0, name_changed_at: 0, last_seen: NOW, cover: '' },
+      { id: 'u-sara', username: 'sara', display_name: 'سارة الحربي', email: 'sara@majlis.demo', picture: '',
+        role: 'owner', verified: true, banned: false, muted: false, points: 18240, name_color: '',
+        avatar_frame: '', owned_items: '[]', created_at: NOW - 86400000 * 300, last_seen: NOW },
+      { id: 'u-omar', username: 'omar', display_name: 'عمر', email: 'omar@majlis.demo', picture: '',
+        role: 'admin', verified: true, banned: false, muted: false, points: 6420, name_color: '',
+        avatar_frame: '', owned_items: '[]', created_at: NOW - 86400000 * 220, last_seen: NOW },
+      { id: 'u-noura', username: 'noura', display_name: 'نورة', email: 'noura@majlis.demo', picture: '',
+        role: 'user', verified: true, banned: false, muted: false, points: 910, name_color: 'nc-gold',
+        avatar_frame: '', owned_items: '["nc-gold"]', created_at: NOW - 86400000 * 120, last_seen: NOW },
+      { id: 'u-abd', username: 'abdullah', display_name: 'عبدالله', email: 'abd@majlis.demo', picture: '',
+        role: 'user', verified: false, banned: false, muted: false, points: 120, name_color: '',
+        avatar_frame: '', owned_items: '[]', created_at: NOW - 86400000 * 60, last_seen: NOW },
+      { id: 'u-khaled', username: 'khaled', display_name: 'خالد', email: 'khaled@majlis.demo', picture: '',
+        role: 'user', verified: false, banned: true, muted: true, points: 0, name_color: '',
+        avatar_frame: '', owned_items: '[]', created_at: NOW - 86400000 * 30, last_seen: NOW }
+    ];
+
+    function msg(id, uid, text, minsAgo, extra) {
+      var u = users.filter(function (x) { return x.id === uid; })[0] || users[0];
+      var m = {
+        id: id,
+        user_id: uid,
+        username: u.username,
+        display_name: u.display_name,
+        picture: u.picture || '',
+        name_color: u.name_color || '',
+        avatar_frame: u.avatar_frame || '',
+        content: text,
+        created_at: NOW - minsAgo * MIN,
+        is_deleted: false,
+        deleted_by: ''
+      };
+      if (extra) for (var k in extra) m[k] = extra[k];
+      return m;
+    }
+
+    var messages = [
+      msg('m01', 'u-sara', 'السلام عليكم، الملف اللي بعتّه امبارح وصل؟', 58),
+      msg('m02', 'u-omar', 'وصل، قريت أول جزء منه وفيه حاجات عجبتني.', 54),
+      msg('m03', 'u-me', 'تمام، لو في أي ملاحظة اكتبها هنا. أنا فاضية بعد العصر وبعد المغرب، فلو عايز نتكلم في التفاصيل ابعتلي وقت يناسبك.', 50),
+      msg('m04', 'u-noura', 'أنا كمان شوفته، الشغل نضيف بس محتاج مساحة أكبر شوية في الأول.', 42),
+      msg('m05', 'u-abd', 'معاكم في النقطة دي.', 40),
+      msg('m06', 'u-sara', 'خلاص، نجرب بكرة الصبح ونشوف.', 22, { reply_to: 'm03' }),
+      msg('m07', 'u-omar', 'أهلاً بيكم في مجلس، أي حد جديد يعرّف بنفسه هنا 👋', 18),
+      msg('m08', 'u-khaled', 'رسالة اتشالت من الإدارة.', 12, { is_deleted: true, deleted_by: 'admin' }),
+      msg('m09', 'u-noura', 'الاجتماع بكرة الساعة ٨، متنسوش.', 6),
+      msg('m10', 'u-me', 'متنساش تبعتلي الملف بعد ما تخلص.', 3)
+    ];
+
+    return {
+      v: 1,
+      meId: 'u-me',
+      users: users,
+      messages: messages,
+      tickets: [
+        { id: 'T-1042', type: 'report', status: 'replied',
+          content: 'الرسايل بتتأخر لما أكون على الشبكة الضعيفة.',
+          reply: 'شكراً، اتبعت للفريق واتظبط في التحديث الجاي.', created_at: NOW - 86400000 * 3 },
+        { id: 'T-1051', type: 'suggestion', status: 'pending',
+          content: 'ياريت يبقى فيه وضع أغمق للشاشات الكبيرة.', reply: '', created_at: NOW - 86400000 }
+      ],
+      chatOpen: true,
+      seq: 100
+    };
+  }
+
+  var db = null;
+  try { db = JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) { db = null; }
+  if (!db || !db.users || !db.users.length) { db = seed(); persist(); }
+
+  function persist() {
+    try { localStorage.setItem(LS, JSON.stringify(db)); } catch (e) {}
+  }
+  function me() {
+    return db.users.filter(function (u) { return u.id === db.meId; })[0] || db.users[0];
+  }
+  function findUser(id) {
+    return db.users.filter(function (u) { return u.id === id; })[0] || null;
+  }
+  function nextId(prefix) {
+    db.seq = (db.seq || 100) + 1;
+    return prefix + '-' + db.seq;
+  }
+
+  /* the shape the app expects from /api/users/me */
+  function publicMe(u) {
+    return {
+      id: u.id, username: u.username, display_name: u.display_name, picture: u.picture || '',
+      cover: u.cover || '', bio: u.bio || '', role: u.role, verified: !!u.verified,
+      isAdmin: u.role === 'admin' || u.role === 'owner', banned: !!u.banned, muted: !!u.muted,
+      points: Number(u.points || 0), name_color: u.name_color || '', avatar_frame: u.avatar_frame || '',
+      owned_items: u.owned_items || '[]', streak: Number(u.streak || 0),
+      last_checkin: Number(u.last_checkin || 0), created_at: Number(u.created_at || NOW),
+      username_changed_at: 0, name_changed_at: 0
+    };
+  }
+
+  function startSession(email) {
+    var u = me();
+    if (email) { u.email = email; if (email === 'test@test') { u.username = 'test'; u.display_name = 'Test User'; } }
+    persist();
+    try {
+      localStorage.setItem('majlis_token', TOKEN);
+      localStorage.setItem('majlis_user', JSON.stringify(publicMe(u)));
+    } catch (e) {}
+    return { ok: true, token: TOKEN, user: publicMe(u) };
+  }
+
+  /* ---------------------------------------------------------------- ably */
+
+  var bus = {};
+  function emit(channel, event, data) {
+    var key = channel + '::' + event;
+    (bus[key] || []).forEach(function (cb) {
+      try { cb({ data: data }); } catch (e) {}
+    });
+  }
+
+  function FakeRealtime() {
+    var channels = {};
+    this.channels = {
+      get: function (name) {
+        if (!channels[name]) {
+          channels[name] = {
+            subscribe: function (event, cb) {
+              var key = name + '::' + event;
+              (bus[key] = bus[key] || []).push(cb);
+              return Promise.resolve();
+            },
+            publish: function (event, data) {
+              emit(name, event, data);
+              return Promise.resolve();
+            }
+          };
+        }
+        return channels[name];
+      }
+    };
+    this.connection = { on: function () {}, once: function () {}, state: 'connected' };
+    this.close = function () {};
+  }
+  try {
+    Object.defineProperty(window, 'Ably', {
+      value: { Realtime: FakeRealtime },
+      writable: false,
+      configurable: false
+    });
+  } catch (e) {
+    window.Ably = { Realtime: FakeRealtime };
+  }
+
+  /* ------------------------------------------------------------ fetch shim */
+
+  function reply(status, obj) {
+    return new Response(JSON.stringify(obj), {
+      status: status || 200,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  }
+
+  function body(init) {
+    try { return init && init.body ? JSON.parse(init.body) : {}; } catch (e) { return {}; }
+  }
+
+  var realFetch = window.fetch.bind(window);
+
+  window.fetch = function (input, init) {
+    var url = typeof input === 'string' ? input : (input && input.url) || '';
+    var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+    var path = url, query = {};
+    try {
+      var u = new URL(url, location.origin);
+      path = u.pathname;
+      u.searchParams.forEach(function (v, k) { query[k] = v; });
+    } catch (e) {}
+
+    /* anything that is not the app's own api goes to the network untouched */
+    if (path.indexOf('/api/') !== 0) return realFetch(input, init);
+
+    var data = body(init);
+
+    /* ---- auth ---- */
+    if (path === '/api/auth/login' && method === 'POST') {
+      var email = String(data.email || '').trim().toLowerCase();
+      var pass = String(data.password || '');
+      if (pass === 'proot' || email === 'test@test') return Promise.resolve(reply(200, startSession(email)));
+      return Promise.resolve(reply(401, { ok: false, error: 'البريد أو كلمة المرور غلط (جرّب proot)' }));
+    }
+    if (path === '/api/auth/google-start') {
+      var s = startSession('');
+      return Promise.resolve(reply(200, { ok: true, url: '/chat' }));
+    }
+
+    /* ---- me ---- */
+    if (path === '/api/users/me' && method === 'GET') {
+      return Promise.resolve(reply(200, { ok: true, user: publicMe(me()) }));
+    }
+    if (path === '/api/users/me' && method === 'POST') {
+      var u0 = me();
+      if (typeof data.display_name === 'string' && data.display_name.trim()) u0.display_name = data.display_name.trim();
+      if (typeof data.bio === 'string') u0.bio = data.bio;
+      if (typeof data.picture === 'string') u0.picture = data.picture;
+      persist();
+      return Promise.resolve(reply(200, { ok: true, user: publicMe(u0) }));
+    }
+
+    /* ---- users ---- */
+    if (path === '/api/users' && method === 'GET') {
+      if (query.id) {
+        var one = findUser(query.id);
+        if (!one) return Promise.resolve(reply(404, { ok: false, error: 'User not found' }));
+        return Promise.resolve(reply(200, { ok: true, user: {
+          id: one.id, username: one.username, display_name: one.display_name, picture: one.picture || '',
+          cover: '', bio: one.bio || '', role: one.role, verified: !!one.verified, banned: !!one.banned,
+          points: Number(one.points || 0), name_color: one.name_color || '', avatar_frame: one.avatar_frame || '',
+          owned_items: one.owned_items || '[]', created_at: Number(one.created_at || NOW)
+        } }));
+      }
+      var q = String(query.q || '').toLowerCase();
+      var found = db.users.filter(function (u) {
+        if (u.id === 'support-bot') return false;
+        return !q || u.username.toLowerCase().indexOf(q) >= 0 || (u.display_name || '').toLowerCase().indexOf(q) >= 0;
+      }).slice(0, 20).map(function (u) {
+        return { id: u.id, username: u.username, display_name: u.display_name, picture: u.picture || '',
+                 role: u.role, verified: !!u.verified, points: Number(u.points || 0) };
+      });
+      return Promise.resolve(reply(200, { ok: true, users: found }));
+    }
+
+    /* ---- messages ---- */
+    if (path === '/api/messages' && method === 'GET') {
+      var after = Number(query.after || 0);
+      var limit = Number(query.limit || 50);
+      var list = db.messages.filter(function (m) { return !after || m.created_at > after; });
+      list = list.slice(-limit);
+      return Promise.resolve(reply(200, { ok: true, messages: list, chat_open: !!db.chatOpen }));
+    }
+    if (path === '/api/messages' && method === 'POST') {
+      if (!db.chatOpen) return Promise.resolve(reply(403, { ok: false, error: 'الشات مغلق حالياً' }));
+      var u1 = me();
+      var m = {
+        id: nextId('m'),
+        user_id: u1.id,
+        username: u1.username,
+        display_name: u1.display_name,
+        picture: u1.picture || '',
+        name_color: u1.name_color || '',
+        avatar_frame: u1.avatar_frame || '',
+        content: String(data.content || '').slice(0, 2000),
+        created_at: Date.now(),
+        is_deleted: false,
+        deleted_by: ''
+      };
+      if (data.reply_to) m.reply_to = data.reply_to;
+      db.messages.push(m);
+      u1.points = Number(u1.points || 0) + 5;
+      persist();
+      scheduleReply(m);
+      return Promise.resolve(reply(200, { ok: true, message: m, new_points: u1.points }));
+    }
+    if (path === '/api/messages' && method === 'DELETE') {
+      var delId = query.id;
+      db.messages.forEach(function (m2) {
+        if (m2.id === delId) { m2.is_deleted = true; m2.deleted_by = 'admin'; }
+      });
+      persist();
+      return Promise.resolve(reply(200, { ok: true }));
+    }
+
+    /* ---- realtime token (unused: Ably is stubbed) ---- */
+    if (path === '/api/ably-token') {
+      return Promise.resolve(reply(200, { ok: false, error: 'demo mode' }));
+    }
+
+    /* ---- check in ---- */
+    if (path === '/api/checkin' && method === 'POST') {
+      var u2 = me();
+      var today = new Date().toISOString().slice(0, 10);
+      var last = u2.last_checkin ? new Date(u2.last_checkin).toISOString().slice(0, 10) : '';
+      if (last === today) return Promise.resolve(reply(400, { ok: false, error: 'سجلت حضورك النهاردة بالفعل' }));
+      u2.streak = Number(u2.streak || 0) + 1;
+      u2.last_checkin = Date.now();
+      u2.points = Number(u2.points || 0) + 10;
+      persist();
+      return Promise.resolve(reply(200, { ok: true, streak: u2.streak, reward: 10, new_points: u2.points }));
+    }
+
+    /* ---- store ---- */
+    if (path === '/api/store/buy' && method === 'POST') {
+      var u3 = me();
+      var price = Number(data.price || 0);
+      if (Number(u3.points || 0) < price) return Promise.resolve(reply(400, { ok: false, error: 'رصيدك مش كفاية' }));
+      var owned = [];
+      try { owned = JSON.parse(u3.owned_items || '[]'); } catch (e) { owned = []; }
+      if (owned.indexOf(data.itemId) < 0) owned.push(data.itemId);
+      u3.owned_items = JSON.stringify(owned);
+      u3.points = Number(u3.points || 0) - price;
+      if (data.itemType === 'name') u3.name_color = data.itemId; else u3.avatar_frame = data.itemId;
+      persist();
+      return Promise.resolve(reply(200, { ok: true, new_points: u3.points, owned_items: owned, equipped: data.itemId }));
+    }
+    if (path === '/api/store/equip' && method === 'POST') {
+      var u4 = me();
+      if (data.itemType === 'name') u4.name_color = data.itemId || ''; else u4.avatar_frame = data.itemId || '';
+      persist();
+      return Promise.resolve(reply(200, { ok: true }));
+    }
+
+    /* ---- support tickets ---- */
+    if (path === '/api/support/ticket' && method === 'GET') {
+      return Promise.resolve(reply(200, { ok: true, tickets: db.tickets }));
+    }
+    if (path === '/api/support/ticket' && method === 'POST') {
+      var id = nextId('T');
+      db.tickets.unshift({
+        id: id, type: data.type || 'message', status: 'pending',
+        content: String(data.content || ''), reply: '', created_at: Date.now()
+      });
+      persist();
+      return Promise.resolve(reply(200, { ok: true, ticket_id: id }));
+    }
+
+    /* ---- admin ---- */
+    if (path === '/api/admin/users' && method === 'GET') {
+      var rows = db.users.map(function (u) {
+        return {
+          id: u.id, username: u.username, display_name: u.display_name, email: u.email || '',
+          picture: u.picture || '', role: u.role, verified: !!u.verified, banned: !!u.banned,
+          muted: !!u.muted, points: Number(u.points || 0),
+          created_at: Number(u.created_at || NOW), last_seen: Number(u.last_seen || NOW)
+        };
+      });
+      return Promise.resolve(reply(200, { ok: true, users: rows, stats: {
+        users: rows.length,
+        messages: db.messages.length,
+        admins: rows.filter(function (r) { return r.role === 'admin' || r.role === 'owner'; }).length,
+        banned: rows.filter(function (r) { return r.banned; }).length,
+        verified: rows.filter(function (r) { return r.verified; }).length,
+        deletedMessages: db.messages.filter(function (m3) { return m3.is_deleted; }).length,
+        chatOpen: !!db.chatOpen
+      } }));
+    }
+    if (path === '/api/admin/messages' && method === 'GET') {
+      var feed = db.messages.slice().reverse().map(function (m4) {
+        var u5 = findUser(m4.user_id);
+        return {
+          id: m4.id, username: m4.username, display_name: m4.display_name,
+          picture: (u5 && u5.picture) || '', content: m4.content, created_at: m4.created_at,
+          is_deleted: !!m4.is_deleted, deleted_by: m4.deleted_by || ''
+        };
+      });
+      return Promise.resolve(reply(200, { ok: true, messages: feed }));
+    }
+    if (path === '/api/admin/messages' && method === 'POST') {
+      if (data.action === 'toggle_chat') {
+        db.chatOpen = !db.chatOpen;
+        persist();
+        emit('majlis-settings', 'chat-toggle', { chatOpen: db.chatOpen });
+        return Promise.resolve(reply(200, { ok: true, chatOpen: db.chatOpen }));
+      }
+      if (data.action === 'clear_deleted') {
+        db.messages = db.messages.filter(function (m5) { return !m5.is_deleted; });
+        persist();
+        return Promise.resolve(reply(200, { ok: true }));
+      }
+      return Promise.resolve(reply(200, { ok: true }));
+    }
+    if (path === '/api/admin/action' && method === 'POST') {
+      var target = findUser(data.userId);
+      if (!target) return Promise.resolve(reply(404, { ok: false, error: 'User not found' }));
+      var action = data.action;
+      if (action === 'ban') {
+        target.banned = !!data.value;
+        emit('user-' + target.id, 'account-update', { type: 'banned' });
+      } else if (action === 'mute') {
+        target.muted = !!data.value;
+        emit('user-' + target.id, 'account-update', { type: 'muted', value: !!data.value });
+      } else if (action === 'verify') {
+        target.verified = !!data.value;
+      } else if (action === 'role') {
+        target.role = data.value === 'admin' ? 'admin' : 'user';
+        emit('user-' + target.id, 'account-update', { type: 'role', value: target.role });
+      } else if (action === 'add_points') {
+        var amount = Math.floor(Number(data.value || 0));
+        if (!amount || amount < 1) return Promise.resolve(reply(400, { ok: false, error: 'Invalid amount' }));
+        target.points = Number(target.points || 0) + amount;
+        emit('user-' + target.id, 'account-update', { type: 'points_added', value: amount });
+      }
+      persist();
+      return Promise.resolve(reply(200, { ok: true }));
+    }
+
+    /* anything else the app asks for: keep it alive, but say so */
+    if (window.console) console.warn('[demo] unhandled api call:', method, path);
+    return Promise.resolve(reply(200, { ok: true }));
+  };
+
+  /* ------------------------------------------------- a little life in the room */
+
+  var LINES = [
+    'تمام، متفقين كده.',
+    'أنا معاك في النقطة دي.',
+    'خلينا نراجعها بكرة الصبح.',
+    'شكراً على التحديث 🙏',
+    'وصلني، هبص عليه وأرد.',
+    'فكرة حلوة، نجربها.'
+  ];
+
+  function scheduleReply(sent) {
+    var others = db.users.filter(function (u) {
+      return u.id !== db.meId && !u.banned && u.id !== 'u-khaled';
+    });
+    if (!others.length) return;
+    var who = others[Math.floor(Math.random() * others.length)];
+
+    setTimeout(function () {
+      emit('majlis-chat', 'typing-start', { user_id: who.id, display_name: who.display_name });
+    }, 900);
+
+    setTimeout(function () {
+      emit('majlis-chat', 'typing-stop', { user_id: who.id });
+      var m = {
+        id: nextId('m'),
+        user_id: who.id,
+        username: who.username,
+        display_name: who.display_name,
+        picture: who.picture || '',
+        name_color: who.name_color || '',
+        avatar_frame: who.avatar_frame || '',
+        content: LINES[Math.floor(Math.random() * LINES.length)],
+        created_at: Date.now(),
+        is_deleted: false,
+        deleted_by: ''
+      };
+      if (sent && Math.random() < 0.5) m.reply_to = sent.id;
+      db.messages.push(m);
+      persist();
+      emit('majlis-chat', 'new-message', m);
+    }, 3200);
+  }
+
+  /* ------------------------------------------------------- turnstile bypass */
+
+  function bypassTurnstile() {
+    var box = document.querySelector('.cf-turnstile');
+    if (box) box.style.display = 'none';
+    if (typeof window.onTurnstileSuccess === 'function') {
+      try { window.onTurnstileSuccess('demo'); } catch (e) {}
+    }
+    var btn = document.getElementById('submitBtn');
+    if (btn) btn.disabled = false;
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bypassTurnstile);
+  } else {
+    bypassTurnstile();
+  }
+  setTimeout(bypassTurnstile, 800);
+
+  /* demo notice, once per tab */
+  try {
+    if (!sessionStorage.getItem('majlis_demo_notice')) {
+      sessionStorage.setItem('majlis_demo_notice', '1');
+      if (window.console) console.info('[demo] fake backend active. login: any email + password "proot", or test@test');
+    }
+  } catch (e) {}
+})();
