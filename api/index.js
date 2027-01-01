@@ -40,20 +40,12 @@ async function verifyTurnstile(token) {
   }
 }
 
-// معاينة فقط: تخطي Turnstile على دومينات المعاينة بتاعة Vercel (مش بيتأثر الدومين الأساسي)
-function isPreviewHost(host) {
-  return /-b7r-devs-projects\.vercel\.app$/i.test(String(host || ''));
-}
-function previewBypass(req, token) {
-  return isPreviewHost(req.headers && req.headers.host) && token === 'preview-bypass';
-}
-
 async function handleLogin(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
   const { email, password, turnstileToken } = req.body || {};
   if (!email || !password) return res.status(400).json({ ok: false, error: 'Fill all fields' });
 
-  const turnstileData = previewBypass(req, turnstileToken) ? { success: true } : await verifyTurnstile(turnstileToken);
+  const turnstileData = await verifyTurnstile(turnstileToken);
   if (!turnstileData.success) {
     return res.status(403).json({ ok: false, error: 'فشل التحقق الأمني (Cloudflare)، جرب تاني.' });
   }
@@ -96,7 +88,7 @@ async function handleGoogleStart(req, res) {
   
   const { turnstileToken } = req.body || {};
   
-  const turnstileData = previewBypass(req, turnstileToken) ? { success: true } : await verifyTurnstile(turnstileToken);
+  const turnstileData = await verifyTurnstile(turnstileToken);
   if (!turnstileData.success) {
     return res.status(403).json({ ok: false, error: 'فشل التحقق الأمني (Cloudflare)، جرب تاني.' });
   }
