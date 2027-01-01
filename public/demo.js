@@ -38,6 +38,9 @@
       { id: 'u-abd', username: 'abdullah', display_name: 'عبدالله', email: 'abd@majlis.demo', picture: '',
         role: 'user', verified: false, banned: false, muted: false, points: 120, name_color: '',
         avatar_frame: '', owned_items: '[]', created_at: NOW - 86400000 * 60, last_seen: NOW },
+      { id: 'u-test', username: 'test', display_name: 'Test User', email: 'test@test', picture: '',
+        role: 'user', verified: true, banned: false, muted: false, points: 480, name_color: '',
+        avatar_frame: '', owned_items: '[]', created_at: NOW - 86400000 * 15, last_seen: NOW },
       { id: 'u-khaled', username: 'khaled', display_name: 'خالد', email: 'khaled@majlis.demo', picture: '',
         role: 'user', verified: false, banned: true, muted: true, points: 0, name_color: '',
         avatar_frame: '', owned_items: '[]', created_at: NOW - 86400000 * 30, last_seen: NOW }
@@ -138,6 +141,22 @@
         { messageId: 'rm1', roomId: 'ch-updates', userId: 'u-sara', emoji: '👍', created_at: NOW - 5000000 },
         { messageId: 'rm6', roomId: 'gr-design', userId: 'u-noura', emoji: '🔥', created_at: NOW - 800000 }
       ],
+      dms: [
+        { id: 'dm-u-me--u-sara', a: 'u-me', b: 'u-sara', last_text: 'وهبعتلك الملف بعد شوية', last_at: NOW - 900000, unread: 2 },
+        { id: 'dm-u-me--u-omar', a: 'u-me', b: 'u-omar', last_text: 'تمام، نتكلم بكرة', last_at: NOW - 5400000, unread: 0 }
+      ],
+      dmMessages: {
+        'dm-u-me--u-sara': [
+          { id: 'dm1', user_id: 'u-sara', content: 'الملف اللي بعتّه امبارح وصل؟', created_at: NOW - 3600000 },
+          { id: 'dm2', user_id: 'u-me', content: 'وصل، قريت أول جزء منه', created_at: NOW - 3000000 },
+          { id: 'dm3', user_id: 'u-sara', content: 'تمام، مستنيه رأيك', created_at: NOW - 1200000 },
+          { id: 'dm4', user_id: 'u-sara', content: 'وهبعتلك الملف بعد شوية', created_at: NOW - 900000 }
+        ],
+        'dm-u-me--u-omar': [
+          { id: 'dm5', user_id: 'u-omar', content: 'هتبعتلي التقرير؟', created_at: NOW - 7200000 },
+          { id: 'dm6', user_id: 'u-me', content: 'تمام، نتكلم بكرة', created_at: NOW - 5400000 }
+        ]
+      },
       seq: 100
     };
   }
@@ -148,6 +167,7 @@
   if (!db.notifications) db.notifications = [];
   if (!db.bot) db.bot = seed().bot;
   if (!db.rooms) { var sd = seed(); db.rooms = sd.rooms; db.roomMessages = sd.roomMessages; db.reactions = sd.reactions; }
+  if (!db.dms) { var sd2 = seed(); db.dms = sd2.dms; db.dmMessages = sd2.dmMessages; }
 
   function persist() {
     try { localStorage.setItem(LS, JSON.stringify(db)); } catch (e) {}
@@ -415,6 +435,103 @@
                                   : (data.userId ? [data.userId] : []);
       targets.forEach(function (id) { notify(id, 'admin_message', 'رسالة من الإدارة', msgText); });
       return Promise.resolve(reply(200, { ok: true, sent: targets.length }));
+    }
+
+    /* ---- user search: prefix, then substring, then edit distance ---- */
+    if (path === '/api/users/search') {
+      var needle = String(query.q || '').toLowerCase().trim();
+      function dist(a, b) {
+        if (Math.abs(a.length - b.length) > 3) return 99;
+        var prev = [];
+        for (var j = 0; j <= b.length; j++) prev[j] = j;
+        for (var i = 1; i <= a.length; i++) {
+          var cur = [i];
+          for (var k = 1; k <= b.length; k++) {
+            cur[k] = Math.min(prev[k] + 1, cur[k - 1] + 1, prev[k - 1] + (a[i - 1] === b[k - 1] ? 0 : 1));
+          }
+          prev = cur;
+        }
+        return prev[b.length];
+      }
+      var cands = db.users.filter(function (u) { return u.id !== db.meId && !u.banned; });
+      var ranked = cands.map(function (u) {
+        var un = String(u.username || '').toLowerCase(), dn = String(u.display_name || '').toLowerCase();
+        var sc = 0;
+        if (!needle) sc = 10;
+        else if (un.indexOf(needle) === 0 || dn.indexOf(needle) === 0) sc = 100;
+        else if (un.indexOf(needle) >= 0 || dn.indexOf(needle) >= 0) sc = 70;
+        else {
+          var d1 = Math.min(dist(un, needle), dist(dn, needle));
+          var tol = needle.length <= 4 ? 1 : 2;
+          if (d1 <= tol) sc = 50 - d1 * 10;
+          else if (un.indexOf(needle.slice(0, Math.max(2, needle.length - 1))) >= 0) sc = 20;
+        }
+        return { u: u, sc: sc };
+      }).filter(function (x) { return x.sc > 0; });
+      ranked.sort(function (a, b) { return b.sc - a.sc; });
+      return Promise.resolve(reply(200, { ok: true, users: ranked.slice(0, 12).map(function (x) {
+        var u = x.u;
+        return { id: u.id, username: u.username, display_name: u.display_name, picture: u.picture || '',
+                 role: u.role, verified: !!u.verified, points: Number(u.points || 0),
+                 name_color: u.name_color || '', avatar_frame: u.avatar_frame || '' };
+      }) }));
+    }
+
+    /* ---- direct messages ---- */
+    if (path === '/api/dms') {
+      if (method === 'POST') {
+        var toId = data.to, dmText = String(data.content || '').trim().slice(0, 2000);
+        if (!toId || !dmText) return Promise.resolve(reply(400, { ok: false, error: 'Missing fields' }));
+        var key = 'dm-' + [db.meId, toId].sort().join('--');
+        db.dmMessages[key] = db.dmMessages[key] || [];
+        var meU2 = me();
+        var dmMsg = {
+          id: nextId('dm'), user_id: meU2.id, username: meU2.username, display_name: meU2.display_name,
+          picture: meU2.picture || '', name_color: meU2.name_color || '', avatar_frame: meU2.avatar_frame || '',
+          content: dmText, created_at: Date.now()
+        };
+        db.dmMessages[key].push(dmMsg);
+        var th = db.dms.filter(function (x) { return x.id === key; })[0];
+        if (!th) { th = { id: key, a: db.meId, b: toId, unread: 0 }; db.dms.push(th); }
+        th.last_text = dmText; th.last_at = dmMsg.created_at;
+        persist();
+        setTimeout(function () {
+          var peer = findUser(toId);
+          if (!peer) return;
+          var auto = { id: nextId('dm'), user_id: peer.id, username: peer.username, display_name: peer.display_name,
+                       picture: peer.picture || '', name_color: peer.name_color || '', avatar_frame: peer.avatar_frame || '',
+                       content: 'تمام، وصلني 👌', created_at: Date.now() };
+          db.dmMessages[key].push(auto);
+          th.last_text = auto.content; th.last_at = auto.created_at;
+          persist();
+          if (window.__refreshDm) window.__refreshDm();
+        }, 2500);
+        return Promise.resolve(reply(200, { ok: true, message: dmMsg }));
+      }
+      if (query.with) {
+        var wkey = 'dm-' + [db.meId, query.with].sort().join('--');
+        var list2 = (db.dmMessages[wkey] || []).map(function (m) {
+          var u = findUser(m.user_id) || {};
+          return Object.assign({}, m, {
+            username: m.username || u.username || '',
+            display_name: m.display_name || u.display_name || u.username || '',
+            picture: m.picture || u.picture || '',
+            name_color: m.name_color || u.name_color || '',
+            avatar_frame: m.avatar_frame || u.avatar_frame || ''
+          });
+        });
+        var t2 = db.dms.filter(function (x) { return x.id === wkey; })[0];
+        if (t2) { t2.unread = 0; persist(); }
+        return Promise.resolve(reply(200, { ok: true, messages: list2 }));
+      }
+      var threads = db.dms.map(function (t) {
+        var peerId = t.a === db.meId ? t.b : t.a;
+        var p = findUser(peerId) || {};
+        return { id: t.id, peer: { id: peerId, username: p.username || '', display_name: p.display_name || p.username || '',
+                 picture: p.picture || '', verified: !!p.verified, name_color: p.name_color || '', avatar_frame: p.avatar_frame || '' },
+                 last_text: t.last_text || '', last_at: t.last_at || 0, unread: t.unread || 0 };
+      }).sort(function (a, b) { return (b.last_at || 0) - (a.last_at || 0); });
+      return Promise.resolve(reply(200, { ok: true, threads: threads }));
     }
 
     /* ---- rooms: channels + groups ---- */

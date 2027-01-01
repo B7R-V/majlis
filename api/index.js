@@ -605,6 +605,163 @@ async function handleReaction(req, res) {
   } catch (err) { return res.status(500).json({ ok: false, error: err.message }); }
 }
 
+/* ---------------------------------------------------------------- direct messages */
+
+let dmReady = false;
+async function ensureDmSchema() {
+  if (dmReady) return;
+  try {
+    await db.execute({ sql: 'CREATE TABLE IF NOT EXISTS dms (id TEXT PRIMARY KEY, a_id TEXT, b_id TEXT, created_at INTEGER)', args: [] });
+    await db.execute({ sql: 'CREATE TABLE IF NOT EXISTS dm_messages (id TEXT PRIMARY KEY, dm_id TEXT, user_id TEXT, content TEXT, created_at INTEGER, read_at INTEGER DEFAULT 0)', args: [] });
+    dmReady = true;
+  } catch (e) {}
+}
+
+function dmId(a, b) {
+  return 'dm-' + [a, b].sort().join('--');
+}
+
+/* prefix, then substring, then a small edit distance - over username and display name */
+function rankUsers(rows, q) {
+  const needle = String(q || '').toLowerCase().trim();
+  if (!needle) return rows.slice(0, 10).map(r => Object.assign({}, r, { score: 0 }));
+  const dist = (a, b) => {
+    if (Math.abs(a.length - b.length) > 3) return 99;
+    const m = a.length, n = b.length;
+    let prev = new Array(n + 1).fill(0).map((_, i) => i);
+    for (let i = 1; i <= m; i++) {
+      const cur = [i];
+      for (let j = 1; j <= n; j++) {
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      prev = cur;
+    }
+    return prev[n];
+  };
+  const scored = rows.map(r => {
+    const uname = String(r.username || '').toLowerCase();
+    const dname = String(r.display_name || '').toLowerCase();
+    let score = 0;
+    if (uname.startsWith(needle) || dname.startsWith(needle)) score = 100;
+    else if (uname.includes(needle) || dname.includes(needle)) score = 70;
+    else {
+      const d1 = dist(uname, needle), d2 = dist(dname, needle);
+      const dmin = Math.min(d1, d2);
+      const tolerance = needle.length <= 4 ? 1 : 2;
+      if (dmin <= tolerance) score = 50 - dmin * 10;
+      else if (uname.includes(needle.slice(0, Math.max(2, needle.length - 1)))) score = 20;
+    }
+    return Object.assign({}, r, { score });
+  }).filter(r => r.score > 0);
+  scored.sort((a, b) => b.score - a.score || String(a.username).localeCompare(String(b.username)));
+  return scored.slice(0, 12);
+}
+
+async function handleUserSearch(req, res) {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  const url = new URL(req.url, 'http://x');
+  const q = (req.query && req.query.q) || url.searchParams.get('q') || '';
+  try {
+    const r = await db.execute({
+      sql: `SELECT id, username, display_name, picture, role, verified, points, name_color, avatar_frame
+            FROM users WHERE id != 'support-bot' AND banned = 0 LIMIT 300`,
+      args: []
+    });
+    const rows = r.rows.filter(x => x.id !== user.sub).map(x => ({
+      id: x.id, username: x.username, display_name: x.display_name || x.username, picture: x.picture || '',
+      role: x.role, verified: !!x.verified, points: Number(x.points || 0),
+      name_color: x.name_color || '', avatar_frame: x.avatar_frame || ''
+    }));
+    return res.status(200).json({ ok: true, users: rankUsers(rows, q) });
+  } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+}
+
+async function handleDms(req, res) {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  await ensureDmSchema();
+  const url = new URL(req.url, 'http://x');
+  const withId = (req.query && req.query.with) || url.searchParams.get('with') || '';
+
+  if (req.method === 'GET' && !withId) {
+    try {
+      const r = await db.execute({
+        sql: `SELECT d.id, d.a_id, d.b_id,
+                (SELECT content FROM dm_messages m WHERE m.dm_id = d.id ORDER BY m.created_at DESC LIMIT 1) AS last_text,
+                (SELECT created_at FROM dm_messages m WHERE m.dm_id = d.id ORDER BY m.created_at DESC LIMIT 1) AS last_at,
+                (SELECT COUNT(*) FROM dm_messages m WHERE m.dm_id = d.id AND m.user_id != ? AND m.read_at = 0) AS unread
+              FROM dms d WHERE d.a_id = ? OR d.b_id = ? ORDER BY last_at DESC LIMIT 50`,
+        args: [user.sub, user.sub, user.sub]
+      });
+      const peerIds = r.rows.map(x => x.a_id === user.sub ? x.b_id : x.a_id);
+      let people = { rows: [] };
+      if (peerIds.length) {
+        const ph = peerIds.map(() => '?').join(',');
+        people = await db.execute({
+          sql: `SELECT id, username, display_name, picture, role, verified, name_color, avatar_frame FROM users WHERE id IN (${ph})`,
+          args: peerIds
+        });
+      }
+      const byId = {};
+      people.rows.forEach(p => { byId[p.id] = p; });
+      const threads = r.rows.map(x => {
+        const peerId = x.a_id === user.sub ? x.b_id : x.a_id;
+        const p = byId[peerId] || {};
+        return {
+          id: x.id, peer: {
+            id: peerId, username: p.username || '', display_name: p.display_name || p.username || '',
+            picture: p.picture || '', verified: !!p.verified,
+            name_color: p.name_color || '', avatar_frame: p.avatar_frame || ''
+          },
+          last_text: x.last_text || '', last_at: Number(x.last_at || 0), unread: Number(x.unread || 0)
+        };
+      });
+      return res.status(200).json({ ok: true, threads });
+    } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+  }
+
+  if (req.method === 'GET' && withId) {
+    try {
+      const id = dmId(user.sub, withId);
+      const r = await db.execute({
+        sql: `SELECT m.*, u.username, u.display_name, u.picture, u.name_color, u.avatar_frame
+              FROM dm_messages m LEFT JOIN users u ON u.id = m.user_id
+              WHERE m.dm_id = ? ORDER BY m.created_at ASC LIMIT 200`,
+        args: [id]
+      });
+      await db.execute({ sql: 'UPDATE dm_messages SET read_at = ? WHERE dm_id = ? AND user_id != ? AND read_at = 0', args: [Date.now(), id, user.sub] });
+      return res.status(200).json({ ok: true, messages: r.rows.map(m => ({
+        id: m.id, user_id: m.user_id, username: m.username || '', display_name: m.display_name || m.username || '',
+        picture: m.picture || '', name_color: m.name_color || '', avatar_frame: m.avatar_frame || '',
+        content: m.content, created_at: Number(m.created_at)
+      })) });
+    } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+  }
+
+  if (req.method === 'POST') {
+    const { to, content } = req.body || {};
+    const text = String(content || '').trim().slice(0, 2000);
+    if (!to || !text) return res.status(400).json({ ok: false, error: 'Missing fields' });
+    try {
+      const id = dmId(user.sub, to);
+      await db.execute({ sql: 'INSERT OR IGNORE INTO dms (id, a_id, b_id, created_at) VALUES (?, ?, ?, ?)', args: [id, [user.sub, to].sort()[0], [user.sub, to].sort()[1], Date.now()] });
+      const mid = 'dm-msg-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      const now = Date.now();
+      await db.execute({ sql: 'INSERT INTO dm_messages (id, dm_id, user_id, content, created_at, read_at) VALUES (?, ?, ?, ?, ?, 0)', args: [mid, id, user.sub, text, now] });
+      const u = await db.execute({ sql: 'SELECT username, display_name, picture, name_color, avatar_frame FROM users WHERE id = ?', args: [user.sub] });
+      const row = u.rows[0] || {};
+      publishUserEvent(to, { type: 'dm', from: user.sub, from_name: row.display_name || row.username, content: text }).catch(() => {});
+      return res.status(200).json({ ok: true, message: {
+        id: mid, user_id: user.sub, username: row.username || '', display_name: row.display_name || row.username || '',
+        picture: row.picture || '', name_color: row.name_color || '', avatar_frame: row.avatar_frame || '',
+        content: text, created_at: now
+      } });
+    } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+  }
+  return res.status(405).json({ ok: false, error: 'Method not allowed' });
+}
+
 async function handleRoomMembers(req, res) {
   const user = requireAuth(req, res);
   if (!user) return;
@@ -613,11 +770,17 @@ async function handleRoomMembers(req, res) {
   const roomId = (req.query && req.query.room) || url.searchParams.get('room') || '';
   if (!roomId) return res.status(400).json({ ok: false, error: 'Missing room' });
   try {
-    const r = await db.execute({
-      sql: `SELECT u.id, u.username, u.display_name, u.picture, u.role, u.verified, u.points, u.name_color, u.avatar_frame
-            FROM room_members m JOIN users u ON u.id = m.user_id WHERE m.room_id = ? LIMIT 200`,
-      args: [roomId]
-    });
+    const r = roomId === 'general'
+      ? await db.execute({
+          sql: `SELECT id, username, display_name, picture, role, verified, points, name_color, avatar_frame
+                FROM users WHERE banned = 0 ORDER BY points DESC LIMIT 200`,
+          args: []
+        })
+      : await db.execute({
+          sql: `SELECT u.id, u.username, u.display_name, u.picture, u.role, u.verified, u.points, u.name_color, u.avatar_frame
+                FROM room_members m JOIN users u ON u.id = m.user_id WHERE m.room_id = ? LIMIT 200`,
+          args: [roomId]
+        });
     return res.status(200).json({ ok: true, members: r.rows.map(u => ({
       id: u.id, username: u.username, display_name: u.display_name || u.username, picture: u.picture || '',
       role: u.role, verified: !!u.verified, points: Number(u.points || 0),
@@ -913,6 +1076,8 @@ export default async function handler(req, res) {
   if (route === 'rooms/members') return handleRoomMembers(req, res);
   if (route === 'reactions') return handleReaction(req, res);
   if (route === 'admin/rooms') return handleAdminRooms(req, res);
+  if (route === 'users/search') return handleUserSearch(req, res);
+  if (route === 'dms') return handleDms(req, res);
   if (route === 'admin/action') return handleAdminAction(req, res);
 
   return res.status(404).json({ ok: false, error: 'Route not found: ' + route });

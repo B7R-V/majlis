@@ -59,6 +59,7 @@ const state = {
   isSending: false,
   lastSentAt: 0,
   rooms: { channels: [], groups: [], pending: [] },
+  dms: [],
   activeRoom: null
 };
 
@@ -279,9 +280,14 @@ function openChat(type) {
         ${isBot ? 'متاح دائماً' : 'متصل الآن'}
       </div>
     </div>
+    ${isBot ? '' : `<button class="icon-btn" id="publicMembersBtn" title="الأعضاء">
+      <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>
+    </button>`}
   `;
   const topBar = $('#chatTopBar');
   if (topBar) topBar.innerHTML = headerHTML;
+  const pubMembers = $('#publicMembersBtn');
+  if (pubMembers) pubMembers.addEventListener('click', () => openMembers('general', 'الشات العام'));
   
   const messagesEl = $('#messages');
   if (messagesEl) messagesEl.innerHTML = '';
@@ -314,6 +320,63 @@ function openChat(type) {
       loadMessages();
     }, 15000);
   }
+}
+
+async function loadDms() {
+  try {
+    const d = await api('/api/dms');
+    state.dms = d.threads || [];
+  } catch (e) { state.dms = []; }
+  if (state.activeScreen === 'chats') renderChatsScreen();
+}
+
+async function openDm(peer) {
+  if (state.pollInterval) { clearInterval(state.pollInterval); state.pollInterval = null; }
+  state.activeScreen = 'chat';
+  state.activeChat = 'dm';
+  state.activeRoom = { id: 'dm-' + peer.id, name: peer.display_name || peer.username, dm: true, peer: peer };
+  state.messages = new Map();
+  state.replyTarget = null;
+
+  $$('.screen').forEach(x => x.classList.remove('active'));
+  const chatScreen = $('#screen-chat');
+  if (chatScreen) chatScreen.classList.add('active');
+  const nav = $('#bottomNav');
+  if (nav) nav.style.display = 'none';
+
+  const frameCls = peer.avatar_frame ? (getItemById(peer.avatar_frame) || {}).cls || '' : '';
+  const colorCls = peer.name_color ? (getItemById(peer.name_color) || {}).cls || '' : '';
+  const topBar = $('#chatTopBar');
+  if (topBar) {
+    topBar.innerHTML = `
+      <button class="icon-btn" onclick="switchTab('chats')">
+        <svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+      </button>
+      <div class="msg-avatar ${frameCls}" style="width:32px;height:32px;margin:0;"><img src="${escapeHTML(getUserAvatar(peer))}" alt=""></div>
+      <div class="header-text">
+        <div class="header-name ${colorCls}">${escapeHTML(peer.display_name || peer.username)}</div>
+        <div class="header-sub"><span class="dot-online"></span>محادثة خاصة</div>
+      </div>`;
+  }
+  const closedBanner = $('#chatClosedBanner');
+  if (closedBanner) closedBanner.classList.add('hidden');
+  const replyBar = $('#replyBar');
+  if (replyBar) replyBar.classList.add('hidden');
+
+  const messagesEl = $('#messages');
+  if (messagesEl) messagesEl.innerHTML = '';
+  await loadDmMessages(peer.id);
+  loadDms();
+}
+
+async function loadDmMessages(peerId) {
+  try {
+    const d = await api('/api/dms?with=' + encodeURIComponent(peerId));
+    const container = $('#messages');
+    if (container) container.innerHTML = '';
+    state.messages = new Map();
+    (d.messages || []).forEach(m => renderMessage(m, false));
+  } catch (e) { toast(e.message, 'bad'); }
 }
 
 async function loadRooms() {
@@ -495,7 +558,22 @@ function renderChatsScreen() {
         </div>
       </div>
     </div>
-    <div id="dmsList"></div>
+    <div id="dmsList">
+      ${state.dms.length ? state.dms.map(t => `
+        <div class="item dm-item" data-peer='${escapeHTML(JSON.stringify({ id: t.peer.id, username: t.peer.username, display_name: t.peer.display_name, picture: t.peer.picture, name_color: t.peer.name_color, avatar_frame: t.peer.avatar_frame }))}'>
+          <div class="item-avatar"><img src="${escapeHTML(getUserAvatar(t.peer))}" alt=""></div>
+          <div class="item-content">
+            <div class="item-row-1">
+              <span class="item-name">${escapeHTML(t.peer.display_name || t.peer.username)}</span>
+              <span class="item-time">${t.last_at ? formatTime(t.last_at) : ''}</span>
+            </div>
+            <div class="item-row-2">
+              <span class="item-preview">${escapeHTML((t.last_text || '').slice(0, 60))}</span>
+              ${t.unread ? `<span class="badge">${t.unread}</span>` : ''}
+            </div>
+          </div>
+        </div>`).join('') : ''}
+    </div>
     ${state.rooms.channels.length ? `
       <div class="sect-row"><span class="sect">القنوات</span><button class="sect-add" data-new="channel">+</button></div>
       ${state.rooms.channels.map(roomRow).join('')}
@@ -508,6 +586,11 @@ function renderChatsScreen() {
     `}
   `;
 
+  listEl.querySelectorAll('.dm-item').forEach(el => {
+    el.addEventListener('click', () => {
+      try { openDm(JSON.parse(el.dataset.peer)); } catch (e) {}
+    });
+  });
   listEl.querySelectorAll('[data-room]').forEach(el => {
     el.addEventListener('click', () => openRoom(el.dataset.room, el.dataset.name));
   });
@@ -717,8 +800,13 @@ async function sendMessage() {
     const body = { content };
     if (state.replyTarget) body.reply_to = state.replyTarget.id;
 
-    const endpoint = state.activeRoom ? '/api/rooms/messages?room=' + encodeURIComponent(state.activeRoom.id) : '/api/messages';
-    const data = await api(endpoint, { method: 'POST', body: JSON.stringify(body) });
+    const endpoint = (state.activeRoom && state.activeRoom.dm)
+      ? '/api/dms'
+      : (state.activeRoom ? '/api/rooms/messages?room=' + encodeURIComponent(state.activeRoom.id) : '/api/messages');
+    const postBody = (state.activeRoom && state.activeRoom.dm)
+      ? JSON.stringify({ to: state.activeRoom.peer.id, content: body.content })
+      : JSON.stringify(body);
+    const data = await api(endpoint, { method: 'POST', body: postBody });
     
     state.lastSentAt = Date.now();
     inputEl.value = '';
@@ -1162,31 +1250,41 @@ async function performSearch(query) {
     resultsEl.innerHTML = '';
     return;
   }
-  
+
   try {
-    const data = await api('/api/users?q=' + encodeURIComponent(query));
+    const data = await api('/api/users/search?q=' + encodeURIComponent(query));
     resultsEl.classList.remove('hidden');
-    
+
     if (!data.users || data.users.length === 0) {
-      resultsEl.innerHTML = `<div style="padding:16px;text-align:center;font-size:13px;color:var(--text-3);">لا يوجد نتائج لـ "${escapeHTML(query)}"</div>`;
+      resultsEl.innerHTML = `<div class="sr-empty">مفيش حد بالاسم ده</div>`;
       return;
     }
-    
+
     resultsEl.innerHTML = data.users.map(u => {
       const avatar = getUserAvatar(u);
-      const frameCls = u.avatar_frame ? (getItemById(u.avatar_frame)?.cls || '') : '';
+      const frameCls = u.avatar_frame ? (getItemById(u.avatar_frame) || {}).cls || '' : '';
+      const colorCls = u.name_color ? (getItemById(u.name_color) || {}).cls || '' : '';
       return `
-        <div class="search-result-item" onclick="viewUserProfile('${u.id}')">
-          <div class="msg-avatar ${frameCls}" style="width:38px;height:38px;">
-            <img src="${escapeHTML(avatar)}" alt="">
+        <div class="search-result-item" data-dm="${escapeHTML(u.id)}">
+          <div class="msg-avatar ${frameCls}" style="width:32px;height:32px;margin:0;"><img src="${escapeHTML(avatar)}" alt=""></div>
+          <div class="sr-body">
+            <div class="sr-name ${colorCls}">${escapeHTML(u.display_name || u.username)}</div>
+            <div class="sr-user">@${escapeHTML(u.username)}</div>
           </div>
-          <div>
-            <div style="font-size:13px;font-weight:800;">${escapeHTML(u.display_name || u.username)}</div>
-            <div style="font-size:11px;color:var(--text-3);font-family:var(--mono);">@${escapeHTML(u.username)}</div>
-          </div>
+          <button class="sr-open">مراسلة</button>
         </div>
       `;
     }).join('');
+
+    resultsEl.querySelectorAll('[data-dm]').forEach(el => {
+      el.addEventListener('click', () => {
+        const u = (data.users || []).filter(x => x.id === el.dataset.dm)[0];
+        resultsEl.classList.add('hidden');
+        const si = $('#globalSearch');
+        if (si) si.value = '';
+        if (u) openDm(u);
+      });
+    });
   } catch (e) {
     console.error('Search:', e.message);
   }
@@ -1706,12 +1804,16 @@ function init() {
   loadBotConfig();
   loadNotifications();
   loadRooms();
+  loadDms();
 }
 
 document.addEventListener('DOMContentLoaded', init);
 
 window.switchTab = switchTab;
 window.openChat = openChat;
+window.__refreshDm = function () {
+  if (state.activeRoom && state.activeRoom.dm) loadDmMessages(state.activeRoom.peer.id);
+};
 window.setReply = setReply;
 window.viewUserProfile = viewUserProfile;
 window.handleBotButton = handleBotButton;
