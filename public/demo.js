@@ -158,9 +158,11 @@
         ]
       },
       botMessages: [
-        { id: 'B-1', content: 'أهلاً بيك في مجلس 👋\nأي حاجة تحتاجها، أنا هنا.', kind: 'welcome', created_at: NOW - 86400000 },
+        { id: 'B-1', content: 'أنا Support Bot. أي حاجة تحتاجها، أنا هنا.', kind: 'welcome', created_at: NOW - 86400000 },
         { id: 'B-2', content: 'تم توثيق حسابك ✅', kind: 'verified', created_at: NOW - 7200000 },
-        { id: 'B-3', content: 'نقاط جديدة\nتمت إضافة 50 نقطة لرصيدك 🎉', kind: 'points_added', created_at: NOW - 1800000 }
+        { id: 'B-3', content: 'تم استلام هدية من الإدارة\n+50 نقطة', kind: 'points_added', created_at: NOW - 5400000 },
+        { id: 'B-4', content: 'تم الرد على تذكرتك\nشكراً، اتبعت للفريق واتظبط في التحديث الجاي.', kind: 'ticket_replied', created_at: NOW - 3600000 },
+        { id: 'B-5', content: 'رسالة من الإدارة\nصيانة بكرة الساعة ١٠ بالليل، الشات هيتقفل نص ساعة.', kind: 'admin_message', created_at: NOW - 1800000 }
       ],
       seq: 100
     };
@@ -789,7 +791,7 @@
         var amount = Math.floor(Number(data.value || 0));
         if (!amount || amount < 1) return Promise.resolve(reply(400, { ok: false, error: 'Invalid amount' }));
         target.points = Number(target.points || 0) + amount;
-        notify(target.id, 'points_added', 'نقاط جديدة', (db.bot.auto.points_added || 'تمت إضافة {value} نقطة').replace('{value}', amount));
+        notify(target.id, 'points_added', 'تم استلام هدية من الإدارة', '+' + amount + ' نقطة');
         emit('user-' + target.id, 'account-update', { type: 'points_added', value: amount });
       }
       persist();

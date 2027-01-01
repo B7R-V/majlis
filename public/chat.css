@@ -1054,3 +1054,65 @@ html, body { height: 100%; overflow: hidden; background: var(--black); color: va
 .store-item[data-rarity="epic"] .store-preview,
 .store-item[data-rarity="epic"] .store-name { background: linear-gradient(90deg, #ffffff, #e0b3ff, #ffffff); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shine 4.5s linear infinite; }
 @keyframes shine { from { background-position: 0% 0; } to { background-position: 220% 0; } }
+
+
+/* ---------------- bot notification cards ---------------- */
+
+.bot-card {
+  --bc: rgba(255, 255, 255, .55);
+  position: relative;
+  min-width: 220px;
+  max-width: 100%;
+  padding: 11px 13px 12px;
+  border-radius: var(--r-bubble);
+  border: 1px solid color-mix(in srgb, var(--bc) 26%, transparent);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--bc) 9%, transparent), transparent 70%),
+    rgba(255, 255, 255, .025);
+  overflow: hidden;
+}
+.bot-card::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--bc);
+  opacity: .8;
+}
+.bc-top { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; }
+.bc-icon {
+  width: 20px; height: 20px;
+  border-radius: var(--r-sm);
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--bc) 35%, transparent);
+  background: color-mix(in srgb, var(--bc) 12%, transparent);
+  flex-shrink: 0;
+}
+.bc-icon svg { width: 11px; height: 11px; fill: none; stroke: var(--bc); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.bc-title { font-size: 10.5px; font-weight: 600; color: var(--bc); letter-spacing: .01em; }
+.bc-text { font-size: 12.5px; line-height: 1.7; color: var(--ink); word-break: break-word; }
+
+.bot-card.k-points { --bc: #e6c07a; }
+.bot-card.k-points .bc-text { font-family: var(--mono); font-size: 13px; color: #f0d9a8; }
+.bot-card.k-verified { --bc: #7fd6a8; }
+.bot-card.k-ticket { --bc: #9ecbff; }
+.bot-card.k-admin { --bc: #d9b3ff; }
+.bot-card.k-welcome { --bc: rgba(255, 255, 255, .6); }
+
+/* the gift one gets a slow shimmer so it feels like a present */
+.bot-card.k-points::before {
+  content: '';
+  position: absolute;
+  top: 0; bottom: 0;
+  width: 45%;
+  inset-inline-start: -60%;
+  background: linear-gradient(100deg, transparent, rgba(230, 192, 122, .16), transparent);
+  animation: giftSweep 3.6s ease-in-out infinite;
+}
+@keyframes giftSweep {
+  0% { inset-inline-start: -60%; }
+  55%, 100% { inset-inline-start: 130%; }
+}

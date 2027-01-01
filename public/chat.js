@@ -659,6 +659,37 @@ function renderChatsScreen() {
   });
 }
 
+const BOT_CARDS = {
+  points_added:  { cls: 'k-points',  title: 'تم استلام هدية من الإدارة', icon: '<path d="M20 12v9H4v-9"/><path d="M2 7h20v5H2z"/><path d="M12 21V7"/><path d="M12 7S9.5 3 7.5 3 4.5 5 6 7h6z"/><path d="M12 7s2.5-4 4.5-4S19.5 5 18 7h-6z"/>' },
+  gift:          { cls: 'k-points',  title: 'تم استلام هدية من الإدارة', icon: '<path d="M20 12v9H4v-9"/><path d="M2 7h20v5H2z"/><path d="M12 21V7"/><path d="M12 7S9.5 3 7.5 3 4.5 5 6 7h6z"/><path d="M12 7s2.5-4 4.5-4S19.5 5 18 7h-6z"/>' },
+  verified:      { cls: 'k-verified', title: 'تم توثيق حسابك', icon: '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/>' },
+  ticket_replied:{ cls: 'k-ticket',  title: 'تم الرد على تذكرتك', icon: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>' },
+  ticket_created:{ cls: 'k-ticket',  title: 'تذكرة جديدة', icon: '<path d="M3 9a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z"/>' },
+  admin_message: { cls: 'k-admin',   title: 'رسالة من الإدارة', icon: '<path d="M3 11l18-8-8 18-2-8-8-2z"/>' },
+  welcome:       { cls: 'k-welcome', title: 'أهلاً بيك', icon: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><circle cx="9" cy="10" r="1"/><circle cx="15" cy="10" r="1"/>' },
+  channel_approved: { cls: 'k-verified', title: 'قناتك اتفعلت', icon: '<path d="M3 11l18-8-8 18-2-8-8-2z"/>' },
+  channel_rejected: { cls: 'k-ticket', title: 'قناتك اترفضت', icon: '<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>' }
+};
+
+function botCardHTML(kind, content) {
+  const card = BOT_CARDS[kind];
+  if (!card) return null;
+  const lines = String(content || '').split('\n');
+  const first = lines[0] || '';
+  const rest = lines.slice(1).join(' ').trim();
+  const norm = (t) => String(t || '').replace(/[^\u0600-\u06FF\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const sameAsTitle = norm(first) && norm(card.title) && (norm(first).indexOf(norm(card.title).slice(0, 10)) === 0);
+  const body = sameAsTitle ? rest : (rest ? first + ' ' + rest : first);
+  return `
+    <div class="bot-card ${card.cls}">
+      <div class="bc-top">
+        <span class="bc-icon"><svg viewBox="0 0 24 24">${card.icon}</svg></span>
+        <span class="bc-title">${escapeHTML(card.title)}</span>
+      </div>
+      ${body ? `<div class="bc-text">${escapeHTML(body)}</div>` : ''}
+    </div>`;
+}
+
 function renderMessage(m, isBotMsg) {
   if (!m || !m.id) return;
   if (state.messages.has(m.id)) return;
@@ -711,6 +742,7 @@ function renderMessage(m, isBotMsg) {
     ? `<div class="msg-reactions">${m.reactions.map(r => `<button class="react" data-emoji="${escapeHTML(r.emoji)}">${escapeHTML(r.emoji)}<span>${r.count}</span></button>`).join('')}</div>`
     : '';
 
+  const cardHTML = (isBotMsg && m.kind) ? botCardHTML(m.kind, m.content) : null;
   const contentHTML = escapeHTML(m.content || '').replace(/\n/g, '<br>');
   const clickAttr = (!isBotMsg) ? `onclick="setReply('${m.id}')"` : '';
   
@@ -718,11 +750,11 @@ function renderMessage(m, isBotMsg) {
     ${avatarHTML}
     <div class="msg-body">
       ${authorHTML}
-      <div class="msg-bubble" ${clickAttr}>
+      ${cardHTML ? cardHTML : `<div class="msg-bubble" ${clickAttr}>
         ${replyHTML}
         ${contentHTML}
         ${buttonsHTML}
-      </div>
+      </div>`}
       ${reactionsHTML}
       <div class="msg-time">${formatTime(m.created_at || Date.now())}${state.activeRoom ? '<button class="react-add" title="تفاعل">+</button>' : ''}</div>
     </div>
@@ -955,6 +987,7 @@ async function initBotChat() {
         id: m.id,
         user_id: isUser ? state.me.id : 'bot',
         content: m.content,
+        kind: m.kind || '',
         created_at: m.created_at
       }, !isUser);
     });
@@ -1262,7 +1295,7 @@ async function initAbly() {
       }
       if (ev.type === 'notification') {
         if (state.activeChat === 'bot') {
-          renderMessage({ id: generateLocalId('bn'), user_id: 'bot', content: (ev.title ? ev.title + '\n' : '') + (ev.body || ''), created_at: Date.now() }, true);
+          renderMessage({ id: generateLocalId('bn'), user_id: 'bot', kind: ev.kind || 'admin_message', content: (ev.title ? ev.title + '\n' : '') + (ev.body || ''), created_at: Date.now() }, true);
         }
         return;
       }
