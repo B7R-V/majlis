@@ -59,7 +59,7 @@ async function handleLogin(req, res) {
   }
 
   // معاينة فقط: حساب تجريبي test / proot على دومين المعاينة، بيتشال قبل الدمج
-  if (isPreviewHost(req.headers.host) && email === 'test' && password === 'proot') {
+  if (isPreviewHost(req.headers.host) && ['test', 'test@test'].includes(String(email || '').toLowerCase().trim()) && password === 'proot') {
     const testId = 'test:preview';
     const nowTs = Date.now();
     try {
