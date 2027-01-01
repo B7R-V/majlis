@@ -141,6 +141,7 @@
         { messageId: 'rm1', roomId: 'ch-updates', userId: 'u-sara', emoji: '👍', created_at: NOW - 5000000 },
         { messageId: 'rm6', roomId: 'gr-design', userId: 'u-noura', emoji: '🔥', created_at: NOW - 800000 }
       ],
+      unread: { bot: 2, public: 3, rooms: { 'ch-updates': 2, 'gr-design': 1 } },
       dms: [
         { id: 'dm-u-me--u-sara', a: 'u-me', b: 'u-sara', last_text: 'وهبعتلك الملف بعد شوية', last_at: NOW - 900000, unread: 2 },
         { id: 'dm-u-me--u-omar', a: 'u-me', b: 'u-omar', last_text: 'تمام، نتكلم بكرة', last_at: NOW - 5400000, unread: 0 }
@@ -172,6 +173,8 @@
   try { db = JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) { db = null; }
   if (!db || !db.users || !db.users.length) { db = seed(); persist(); }
   if (!db.notifications) db.notifications = [];
+  if (!db.unread) db.unread = { bot: 0, public: 0, rooms: {} };
+  if (!db.unread.rooms) db.unread.rooms = {};
   if (!db.bot) db.bot = seed().bot;
   if (!db.rooms) { var sd = seed(); db.rooms = sd.rooms; db.roomMessages = sd.roomMessages; db.reactions = sd.reactions; }
   if (!db.dms) { var sd2 = seed(); db.dms = sd2.dms; db.dmMessages = sd2.dmMessages; }
@@ -414,6 +417,8 @@
         persist();
         return Promise.resolve(reply(200, { ok: true, id: bid }));
       }
+      db.unread.bot = 0;
+      persist();
       var bmsgs = db.botMessages.map(function (m) { return Object.assign({}, m); });
       return Promise.resolve(reply(200, { ok: true, messages: bmsgs }));
     }
@@ -556,6 +561,27 @@
                  last_text: t.last_text || '', last_at: t.last_at || 0, unread: t.unread || 0 };
       }).sort(function (a, b) { return (b.last_at || 0) - (a.last_at || 0); });
       return Promise.resolve(reply(200, { ok: true, threads: threads }));
+    }
+
+    /* ---- unread counts ---- */
+    if (path === '/api/unread') {
+      var roomsU = {};
+      Object.keys(db.unread.rooms || {}).forEach(function (k) {
+        var n = Number(db.unread.rooms[k] || 0);
+        if (n > 0) roomsU[k] = n;
+      });
+      var dmN = db.dms.reduce(function (sum, t) { return sum + Number(t.unread || 0); }, 0);
+      var botN = Number(db.unread.bot || 0);
+      var pubN = Number(db.unread.public || 0);
+      var totalN = botN + pubN + dmN + Object.keys(roomsU).reduce(function (sum, k) { return sum + roomsU[k]; }, 0);
+      return Promise.resolve(reply(200, { ok: true, bot: botN, public: pubN, dm: dmN, rooms: roomsU, total: totalN }));
+    }
+    if (path === '/api/read' && method === 'POST') {
+      var rScope = data.scope;
+      if (rScope === 'room' && data.id) { db.unread.rooms[data.id] = 0; persist(); return Promise.resolve(reply(200, { ok: true })); }
+      if (rScope === 'public') { db.unread.public = 0; persist(); return Promise.resolve(reply(200, { ok: true })); }
+      if (rScope === 'bot') { db.unread.bot = 0; persist(); return Promise.resolve(reply(200, { ok: true })); }
+      return Promise.resolve(reply(400, { ok: false, error: 'Bad scope' }));
     }
 
     /* ---- rooms: channels + groups ---- */

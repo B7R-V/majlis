@@ -60,6 +60,7 @@ const state = {
   lastSentAt: 0,
   rooms: { channels: [], groups: [], pending: [] },
   dms: [],
+  unread: { bot: 0, public: 0, dm: 0, rooms: {} },
   activeRoom: null
 };
 
@@ -316,6 +317,7 @@ function openChat(type) {
   
   if (isBot) {
     initBotChat();
+    markRead('bot');
   } else {
     loadMessages();
     state.pollInterval = setInterval(() => {
@@ -368,7 +370,11 @@ async function openDm(peer) {
   const messagesEl = $('#messages');
   if (messagesEl) messagesEl.innerHTML = '';
   await loadDmMessages(peer.id);
+  state.dms.forEach(t => { if (t.peer && t.peer.id === peer.id) t.unread = 0; });
+  if (state.unread.dm) state.unread.dm = 0;
+  paintUnread();
   loadDms();
+  loadUnread();
 }
 
 async function loadDmMessages(peerId) {
@@ -403,7 +409,10 @@ function roomRow(r) {
           <span class="item-name">${escapeHTML(r.name)}${badge}</span>
           <span class="item-time">${kind}</span>
         </div>
-        <div class="item-row-2"><span class="item-preview">${r.status === 'pending' ? 'بانتظار موافقة الإدارة' : 'اضغط للدخول'}</span></div>
+        <div class="item-row-2">
+          <span class="item-preview">${r.status === 'pending' ? 'بانتظار موافقة الإدارة' : 'اضغط للدخول'}</span>
+          ${badgeHTML('room:' + r.id, (state.unread.rooms || {})[r.id] || 0)}
+        </div>
       </div>
     </div>`;
 }
@@ -490,6 +499,8 @@ async function loadRoomMessages() {
     if (container) container.innerHTML = '';
     state.messages = new Map();
     (d.messages || []).forEach(m => renderMessage(m, false));
+    const last = (d.messages || [])[(d.messages || []).length - 1];
+    markRead('room', state.activeRoom.id, last ? last.created_at : Date.now());
   } catch (e) {
     toast(e.message, 'bad');
   }
@@ -613,6 +624,7 @@ function renderChatsScreen() {
         </div>
         <div class="item-row-2">
           <span class="item-preview">متاح للمساعدة والإبلاغ</span>
+          ${badgeHTML('bot', state.unread.bot)}
         </div>
       </div>
     </div>
@@ -625,6 +637,7 @@ function renderChatsScreen() {
         </div>
         <div class="item-row-2">
           <span class="item-preview">اضغط للدخول للمحادثة</span>
+          ${badgeHTML('public', state.unread.public)}
         </div>
       </div>
     </div>
@@ -639,7 +652,7 @@ function renderChatsScreen() {
             </div>
             <div class="item-row-2">
               <span class="item-preview">${escapeHTML((t.last_text || '').slice(0, 60))}</span>
-              ${t.unread ? `<span class="badge">${t.unread}</span>` : ''}
+              ${badgeHTML('dm:' + t.peer.id, t.unread)}
             </div>
           </div>
         </div>`).join('') : ''}
@@ -657,6 +670,78 @@ function renderChatsScreen() {
   listEl.querySelectorAll('[data-new]').forEach(el => {
     el.addEventListener('click', (e) => { e.stopPropagation(); openCreateRoom(el.dataset.new); });
   });
+}
+
+/* ---------------- unread counts ---------------- */
+
+function badgeHTML(key, n) {
+  const v = Number(n || 0);
+  return `<span class="badge${v > 0 ? '' : ' hidden'}" data-badge="${escapeHTML(key)}">${v > 99 ? '99+' : v}</span>`;
+}
+
+function roomsUnreadTotal() {
+  const m = state.unread.rooms || {};
+  return Object.keys(m).reduce((s, k) => s + (Number(m[k]) || 0), 0);
+}
+
+function paintUnread() {
+  const totals = {
+    chats: (state.unread.bot || 0) + (state.unread.public || 0) + (state.unread.dm || 0),
+    channels: roomsUnreadTotal(),
+    store: 0,
+    profile: 0
+  };
+  $$('.tab-btn').forEach(btn => {
+    const n = totals[btn.dataset.tab] || 0;
+    let b = btn.querySelector('.nav-badge');
+    if (n > 0) {
+      if (!b) {
+        b = document.createElement('span');
+        b.className = 'nav-badge';
+        btn.appendChild(b);
+      }
+      b.textContent = n > 99 ? '99+' : String(n);
+    } else if (b) {
+      b.remove();
+    }
+  });
+  $$('[data-badge]').forEach(el => {
+    const key = el.dataset.badge || '';
+    let n = 0;
+    if (key === 'bot') n = state.unread.bot || 0;
+    else if (key === 'public') n = state.unread.public || 0;
+    else if (key.indexOf('room:') === 0) n = (state.unread.rooms || {})[key.slice(5)] || 0;
+    else if (key.indexOf('dm:') === 0) {
+      const th = state.dms.filter(x => x.peer && x.peer.id === key.slice(3))[0];
+      n = th ? Number(th.unread || 0) : 0;
+    }
+    el.textContent = n > 99 ? '99+' : String(n || 0);
+    el.classList.toggle('hidden', !(n > 0));
+  });
+}
+
+async function loadUnread() {
+  try {
+    const d = await api('/api/unread');
+    state.unread = {
+      bot: Number(d.bot || 0),
+      public: Number(d.public || 0),
+      dm: Number(d.dm || 0),
+      rooms: d.rooms || {}
+    };
+  } catch (e) { /* keep the last known counts */ }
+  paintUnread();
+}
+
+function markRead(scope, id, at) {
+  const stamp = at || Date.now();
+  if (scope === 'bot') state.unread.bot = 0;
+  else if (scope === 'public') state.unread.public = 0;
+  else if (scope === 'room' && id) {
+    if (state.unread.rooms) delete state.unread.rooms[id];
+  }
+  paintUnread();
+  return api('/api/read', { method: 'POST', body: JSON.stringify({ scope: scope, id: id || '', at: stamp }) }).catch(() => {});
 }
 
 const BOT_CARDS = {
@@ -855,6 +940,7 @@ async function loadMessages() {
     
     if (data.messages.length > 0) {
       state.lastTimestamp = data.messages[data.messages.length - 1].created_at;
+      markRead('public', '', state.lastTimestamp);
     }
   } catch (e) {
     if (e.message !== 'Banned') console.error('Load messages:', e.message);
@@ -1235,6 +1321,8 @@ async function initAbly() {
           container.scrollTop = container.scrollHeight;
         }
       }
+      if (state.activeChat === 'general') markRead('public', '', (msg.data && msg.data.created_at) || Date.now());
+      else loadUnread();
     });
     
     state.chatChannel.subscribe('typing-start', (msg) => {
@@ -1296,7 +1384,15 @@ async function initAbly() {
       if (ev.type === 'notification') {
         if (state.activeChat === 'bot') {
           renderMessage({ id: generateLocalId('bn'), user_id: 'bot', kind: ev.kind || 'admin_message', content: (ev.title ? ev.title + '\n' : '') + (ev.body || ''), created_at: Date.now() }, true);
+          markRead('bot');
+        } else {
+          loadUnread();
         }
+        return;
+      }
+      if (ev.type === 'dm') {
+        loadDms();
+        loadUnread();
         return;
       }
       if (ev.type === 'points_added') {
@@ -1916,6 +2012,7 @@ function bindGlobalEvents() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       if (state.activeChat === 'general') loadMessages();
+      loadUnread();
     }
   });
 }
@@ -1928,6 +2025,8 @@ function init() {
   loadNotifications();
   loadRooms();
   loadDms();
+  loadUnread();
+  setInterval(loadUnread, 25000);
 }
 
 document.addEventListener('DOMContentLoaded', init);

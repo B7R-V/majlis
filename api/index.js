@@ -904,6 +904,94 @@ async function handleBotMessages(req, res) {
   return res.status(405).json({ ok: false, error: 'Method not allowed' });
 }
 
+/* ---------------------------------------------------------------- unread */
+
+let readMarksReady = false;
+async function ensureReadSchema() {
+  if (readMarksReady) return;
+  try {
+    await db.execute({ sql: 'CREATE TABLE IF NOT EXISTS read_marks (user_id TEXT, scope TEXT, target_id TEXT, last_at INTEGER, PRIMARY KEY (user_id, scope, target_id))', args: [] });
+    readMarksReady = true;
+  } catch (e) {}
+}
+
+async function unreadCounts(userId) {
+  await ensureReadSchema();
+  await ensureRoomSchema();
+  const out = { bot: 0, public: 0, dm: 0, rooms: {}, total: 0 };
+  try {
+    const b = await db.execute({ sql: "SELECT COUNT(*) AS n FROM bot_messages WHERE user_id = ? AND read = 0 AND kind != 'user'", args: [userId] });
+    out.bot = Number((b.rows[0] || {}).n || 0);
+  } catch (e) {}
+  try {
+    const p = await db.execute({
+      sql: `SELECT COUNT(*) AS n FROM messages m
+            WHERE m.user_id != ? AND m.is_deleted = 0
+              AND m.created_at > COALESCE((SELECT last_at FROM read_marks WHERE user_id = ? AND scope = 'public' AND target_id = ''), 0)`,
+      args: [userId, userId]
+    });
+    out.public = Number((p.rows[0] || {}).n || 0);
+  } catch (e) {}
+  try {
+    const d = await db.execute({
+      sql: `SELECT COUNT(*) AS n FROM dm_messages m JOIN dms d ON d.id = m.dm_id
+            WHERE (d.a_id = ? OR d.b_id = ?) AND m.user_id != ? AND m.read_at = 0`,
+      args: [userId, userId, userId]
+    });
+    out.dm = Number((d.rows[0] || {}).n || 0);
+  } catch (e) {}
+  try {
+    const r = await db.execute({
+      sql: `SELECT m.room_id AS id, COUNT(*) AS n FROM room_messages m
+            JOIN room_members rm ON rm.room_id = m.room_id AND rm.user_id = ?
+            LEFT JOIN read_marks rd ON rd.user_id = ? AND rd.scope = 'room' AND rd.target_id = m.room_id
+            WHERE m.user_id != ? AND m.is_deleted = 0 AND m.created_at > COALESCE(rd.last_at, 0)
+            GROUP BY m.room_id`,
+      args: [userId, userId, userId]
+    });
+    r.rows.forEach(x => { out.rooms[x.id] = Number(x.n || 0); });
+  } catch (e) {}
+  out.total = out.bot + out.public + out.dm + Object.keys(out.rooms).reduce((sum, k) => sum + (out.rooms[k] || 0), 0);
+  return out;
+}
+
+async function handleUnread(req, res) {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  try {
+    const counts = await unreadCounts(user.sub);
+    return res.status(200).json(Object.assign({ ok: true }, counts));
+  } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+}
+
+async function handleRead(req, res) {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  await ensureReadSchema();
+  const body = req.body || {};
+  if (body.scope === 'bot') {
+    try {
+      await db.execute({ sql: 'UPDATE bot_messages SET read = 1 WHERE user_id = ? AND read = 0', args: [user.sub] });
+      return res.status(200).json({ ok: true });
+    } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+  }
+  const scope = body.scope === 'room' ? 'room' : (body.scope === 'public' ? 'public' : '');
+  if (!scope) return res.status(400).json({ ok: false, error: 'Bad scope' });
+  const target = scope === 'room' ? String(body.id || '') : '';
+  if (scope === 'room' && !target) return res.status(400).json({ ok: false, error: 'Missing room' });
+  const at = Math.max(0, parseInt(body.at || 0, 10) || Date.now());
+  try {
+    await db.execute({
+      sql: `INSERT INTO read_marks (user_id, scope, target_id, last_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT(user_id, scope, target_id) DO UPDATE SET last_at = MAX(read_marks.last_at, excluded.last_at)`,
+      args: [user.sub, scope, target, at]
+    });
+    return res.status(200).json({ ok: true });
+  } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+}
+
 async function handleNotifications(req, res) {
   const user = requireAuth(req, res);
   if (!user) return;
@@ -1131,6 +1219,8 @@ export default async function handler(req, res) {
   if (route === 'admin/tickets') return handleAdminTickets(req, res);
   if (route === 'bot/config') return handleBotConfig(req, res);
   if (route === 'notifications') return handleNotifications(req, res);
+  if (route === 'unread') return handleUnread(req, res);
+  if (route === 'read') return handleRead(req, res);
   if (route === 'bot/messages') return handleBotMessages(req, res);
   if (route === 'admin/broadcast') return handleAdminBroadcast(req, res);
   if (route === 'rooms') return handleRooms(req, res);
