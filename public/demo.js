@@ -111,11 +111,12 @@
         }
       },
       rooms: [
-        { id: 'ch-updates', kind: 'channel', name: 'التحديثات', slug: 'updates', owner_id: '', status: 'live', created_at: NOW - 86400000 * 30 },
-        { id: 'ch-support', kind: 'channel', name: 'الدعم', slug: 'support', owner_id: '', status: 'live', created_at: NOW - 86400000 * 30 },
+        { id: 'ch-updates', kind: 'channel', name: 'التحديثات', slug: 'updates', owner_id: '', status: 'live', created_at: NOW - 86400000 * 30, picture: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#1a1a1f"/><path d="M20 34l8 8 16-18" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/></svg>') },
+        { id: 'ch-support', kind: 'channel', name: 'الدعم', slug: 'support', owner_id: '', status: 'live', banned: true, created_at: NOW - 86400000 * 30 },
         { id: 'ch-announce', kind: 'channel', name: 'الإعلانات', slug: 'announcements', owner_id: '', status: 'live', created_at: NOW - 86400000 * 30 },
         { id: 'ch-me', kind: 'channel', name: 'قناتي', slug: 'me', owner_id: 'u-me', status: 'live', created_at: NOW - 86400000 * 20 },
-        { id: 'gr-design', kind: 'group', name: 'فريق التصميم', slug: '', owner_id: 'u-sara', status: 'live', created_at: NOW - 86400000 * 10 }
+        { id: 'gr-design', kind: 'group', name: 'فريق التصميم', slug: '', owner_id: 'u-sara', status: 'live', created_at: NOW - 86400000 * 10, members: ['u-sara', 'u-omar', 'u-noura', 'u-me'] },
+        { id: 'gr-work', kind: 'group', name: 'مجموعة الشغل', slug: '', owner_id: 'u-me', status: 'live', created_at: NOW - 86400000 * 4, members: ['u-me', 'u-omar', 'u-abd'] }
       ],
       roomMessages: {
         'ch-updates': [
@@ -630,6 +631,11 @@
     if (path === '/api/rooms/messages') {
       var rid = query.room || '';
       if (!rid) return Promise.resolve(reply(400, { ok: false, error: 'Missing room' }));
+      var rgate = db.rooms.filter(function (r) { return r.id === rid; })[0];
+      if (rgate && rgate.banned && method !== 'POST') {
+        return Promise.resolve(reply(200, { ok: true, banned: true, messages: [], room: { id: rid, name: rgate.name, kind: rgate.kind } }));
+      }
+      if (rgate && rgate.banned) return Promise.resolve(reply(403, { ok: false, error: 'Room banned' }));
       if (method === 'POST') {
         var txt = String(data.content || '').trim().slice(0, 2000);
         if (!txt) return Promise.resolve(reply(400, { ok: false, error: 'Empty message' }));
@@ -663,12 +669,53 @@
       return Promise.resolve(reply(200, { ok: true, messages: list }));
     }
     if (path === '/api/rooms/members') {
-      var members = db.users.map(function (u) {
+      var mRoomId = query.room || 'general';
+      var mRoom = db.rooms.filter(function (r) { return r.id === mRoomId; })[0];
+      var allowed = null;
+      if (mRoom && mRoom.kind === 'group' && mRoom.members) allowed = mRoom.members;
+      var members = db.users.filter(function (u) {
+        return !allowed || allowed.indexOf(u.id) >= 0;
+      }).map(function (u) {
         return { id: u.id, username: u.username, display_name: u.display_name, picture: u.picture || '',
                  role: u.role, verified: !!u.verified, points: Number(u.points || 0),
                  name_color: u.name_color || '', avatar_frame: u.avatar_frame || '' };
       });
-      return Promise.resolve(reply(200, { ok: true, members: members }));
+      return Promise.resolve(reply(200, {
+        ok: true,
+        members: members,
+        followers: members.length,
+        kind: mRoom ? mRoom.kind : 'channel',
+        name: mRoom ? mRoom.name : '',
+        owner_id: mRoom ? (mRoom.owner_id || '') : '',
+        banned: !!(mRoom && mRoom.banned),
+        can_manage: !!(mRoom && mRoom.owner_id && mRoom.owner_id === db.meId)
+      }));
+    }
+    if (path === '/api/rooms/update' && method === 'POST') {
+      var uRoom = db.rooms.filter(function (r) { return r.id === data.room; })[0];
+      if (!uRoom) return Promise.resolve(reply(404, { ok: false, error: 'Room not found' }));
+      if (uRoom.owner_id !== db.meId) return Promise.resolve(reply(403, { ok: false, error: 'Not your room' }));
+      if (uRoom.banned) return Promise.resolve(reply(403, { ok: false, error: 'Room banned' }));
+      if (typeof data.name === 'string' && data.name.trim()) uRoom.name = data.name.trim().slice(0, 60);
+      if (typeof data.picture === 'string') uRoom.picture = data.picture;
+      persist();
+      return Promise.resolve(reply(200, { ok: true, room: uRoom }));
+    }
+    if (path === '/api/rooms/member' && method === 'POST') {
+      var kRoom = db.rooms.filter(function (r) { return r.id === data.room; })[0];
+      if (!kRoom) return Promise.resolve(reply(404, { ok: false, error: 'Room not found' }));
+      if (kRoom.owner_id !== db.meId) return Promise.resolve(reply(403, { ok: false, error: 'Not your room' }));
+      if (kRoom.banned) return Promise.resolve(reply(403, { ok: false, error: 'Room banned' }));
+      kRoom.members = kRoom.members || ['u-me'];
+      if (data.action === 'kick') {
+        if (kRoom.kind === 'channel') return Promise.resolve(reply(403, { ok: false, error: 'مالك القناة ميقدرش يطرد متابع' }));
+        kRoom.members = kRoom.members.filter(function (id) { return id !== data.user; });
+        persist();
+        return Promise.resolve(reply(200, { ok: true, kicked: data.user }));
+      }
+      if (kRoom.members.indexOf(data.user) < 0) kRoom.members.push(data.user);
+      persist();
+      return Promise.resolve(reply(200, { ok: true, added: data.user }));
     }
     if (path === '/api/reactions' && method === 'POST') {
       var mid = data.messageId, em = String(data.emoji || '').slice(0, 8);
@@ -683,6 +730,13 @@
       return Promise.resolve(reply(200, { ok: true, active: true }));
     }
     if (path === '/api/admin/rooms') {
+      if (method === 'GET' && query.all === '1') {
+        var allRooms = db.rooms.filter(function (r) { return r.status !== 'rejected'; }).map(function (r) {
+          var o = findUser(r.owner_id) || {};
+          return Object.assign({}, r, { username: o.username || '', display_name: o.display_name || '' });
+        });
+        return Promise.resolve(reply(200, { ok: true, rooms: allRooms }));
+      }
       if (method === 'GET') {
         var pend = db.rooms.filter(function (r) { return r.status === 'pending'; }).map(function (r) {
           var o = findUser(r.owner_id) || {};
@@ -692,8 +746,10 @@
       }
       var target = db.rooms.filter(function (r) { return r.id === data.roomId; })[0];
       if (!target) return Promise.resolve(reply(404, { ok: false, error: 'Room not found' }));
-      target.status = data.action === 'approve' ? 'live' : 'rejected';
-      notify(target.owner_id, 'channel_' + target.status, 'قناتك', target.name + ' — ' + target.status);
+      if (data.action === 'ban') target.banned = true;
+      else if (data.action === 'unban') target.banned = false;
+      else target.status = data.action === 'approve' ? 'live' : 'rejected';
+      if (target.owner_id) notify(target.owner_id, 'channel_' + (data.action || target.status), 'قناتك', target.name);
       persist();
       return Promise.resolve(reply(200, { ok: true }));
     }

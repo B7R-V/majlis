@@ -459,6 +459,8 @@ async function ensureRoomSchema() {
     await db.execute({ sql: 'CREATE TABLE IF NOT EXISTS room_members (room_id TEXT, user_id TEXT, joined_at INTEGER, PRIMARY KEY (room_id, user_id))', args: [] });
     await db.execute({ sql: 'CREATE TABLE IF NOT EXISTS room_messages (id TEXT PRIMARY KEY, room_id TEXT, user_id TEXT, content TEXT, reply_to TEXT, is_deleted INTEGER DEFAULT 0, created_at INTEGER)', args: [] });
     await db.execute({ sql: 'CREATE TABLE IF NOT EXISTS reactions (message_id TEXT, room_id TEXT, user_id TEXT, emoji TEXT, created_at INTEGER, PRIMARY KEY (message_id, user_id, emoji))', args: [] });
+    try { await db.execute({ sql: 'ALTER TABLE rooms ADD COLUMN picture TEXT', args: [] }); } catch (e) {}
+    try { await db.execute({ sql: 'ALTER TABLE rooms ADD COLUMN banned INTEGER DEFAULT 0', args: [] }); } catch (e) {}
     roomsReady = true;
   } catch (e) {}
 }
@@ -479,6 +481,7 @@ async function seedRoomsFor(userId) {
 function roomRow(r, extra) {
   return Object.assign({
     id: r.id, kind: r.kind, name: r.name, slug: r.slug || '', owner_id: r.owner_id || '',
+    picture: r.picture || '', banned: !!r.banned,
     status: r.status || 'live', created_at: Number(r.created_at || 0)
   }, extra || {});
 }
@@ -492,7 +495,7 @@ async function handleRooms(req, res) {
     try {
       await seedRoomsFor(user.sub);
       const mine = await db.execute({ sql: 'SELECT r.* FROM rooms r JOIN room_members m ON m.room_id = r.id WHERE m.user_id = ? ORDER BY r.created_at ASC', args: [user.sub] });
-      const publicLive = await db.execute({ sql: "SELECT * FROM rooms WHERE status = 'live' AND kind = 'channel' AND owner_id != ? AND owner_id != '' LIMIT 100", args: [user.sub] });
+      const publicLive = await db.execute({ sql: "SELECT * FROM rooms WHERE status = 'live' AND kind = 'channel' AND owner_id != ? AND owner_id != '' AND COALESCE(banned, 0) = 0 LIMIT 100", args: [user.sub] });
       const pending = await db.execute({ sql: "SELECT * FROM rooms WHERE status = 'pending' AND owner_id = ? LIMIT 50", args: [user.sub] });
       const ids = {};
       const out = [];
@@ -511,7 +514,7 @@ async function handleRooms(req, res) {
   }
 
   if (req.method === 'POST') {
-    const { kind, name, members } = req.body || {};
+    const { kind, name, members, picture } = req.body || {};
     const clean = String(name || '').trim().slice(0, 60);
     if (!clean) return res.status(400).json({ ok: false, error: 'Name required' });
     if (kind !== 'channel' && kind !== 'group') return res.status(400).json({ ok: false, error: 'Bad kind' });
@@ -519,7 +522,8 @@ async function handleRooms(req, res) {
       const id = (kind === 'channel' ? 'ch-' : 'gr-') + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
       const now = Date.now();
       const status = kind === 'channel' ? 'pending' : 'live';
-      await db.execute({ sql: 'INSERT INTO rooms (id, kind, name, slug, owner_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', args: [id, kind, clean, '', user.sub, status, now] });
+      const pic = cleanRoomPicture(picture) || '';
+      await db.execute({ sql: 'INSERT INTO rooms (id, kind, name, slug, owner_id, status, created_at, picture) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', args: [id, kind, clean, '', user.sub, status, now, pic] });
       await db.execute({ sql: 'INSERT OR IGNORE INTO room_members (room_id, user_id, joined_at) VALUES (?, ?, ?)', args: [id, user.sub, now] });
       if (kind === 'group' && Array.isArray(members)) {
         for (const m of members.slice(0, 50)) {
@@ -559,6 +563,72 @@ async function handleRoomAction(req, res) {
   } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
 }
 
+function cleanRoomPicture(raw) {
+  const v = String(raw || '').trim();
+  if (!v) return '';
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=]+$/i.test(v) && v.length < 400000) return v;
+  if (/^https?:\/\/[^\s]+$/i.test(v) && v.length < 600) return v;
+  return null;
+}
+
+async function handleRoomUpdate(req, res) {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  await ensureRoomSchema();
+  const { room, name, picture } = req.body || {};
+  if (!room) return res.status(400).json({ ok: false, error: 'Missing room' });
+  try {
+    const r = await db.execute({ sql: 'SELECT * FROM rooms WHERE id = ?', args: [room] });
+    if (!r.rows.length) return res.status(404).json({ ok: false, error: 'Room not found' });
+    const row = r.rows[0];
+    if (row.owner_id !== user.sub) return res.status(403).json({ ok: false, error: 'Not your room' });
+    if (row.banned) return res.status(403).json({ ok: false, error: 'Room banned' });
+    const sets = [];
+    const args = [];
+    if (typeof name === 'string' && name.trim()) {
+      const clean = name.trim().slice(0, 60);
+      if (clean !== row.name) { sets.push('name = ?'); args.push(clean); }
+    }
+    if (typeof picture === 'string') {
+      const pic = cleanRoomPicture(picture);
+      if (pic === null) return res.status(400).json({ ok: false, error: 'صورة غير صالحة' });
+      sets.push('picture = ?'); args.push(pic);
+    }
+    if (!sets.length) return res.status(400).json({ ok: false, error: 'Nothing to update' });
+    args.push(room);
+    await db.execute({ sql: `UPDATE rooms SET ${sets.join(', ')} WHERE id = ?`, args });
+    const after = await db.execute({ sql: 'SELECT * FROM rooms WHERE id = ?', args: [room] });
+    return res.status(200).json({ ok: true, room: roomRow(after.rows[0]) });
+  } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+}
+
+async function handleRoomMember(req, res) {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  await ensureRoomSchema();
+  const { room, user: target, action } = req.body || {};
+  if (!room || !target || (action !== 'add' && action !== 'kick')) return res.status(400).json({ ok: false, error: 'Bad request' });
+  try {
+    const r = await db.execute({ sql: 'SELECT * FROM rooms WHERE id = ?', args: [room] });
+    if (!r.rows.length) return res.status(404).json({ ok: false, error: 'Room not found' });
+    const row = r.rows[0];
+    if (row.owner_id !== user.sub) return res.status(403).json({ ok: false, error: 'Not your room' });
+    if (row.banned) return res.status(403).json({ ok: false, error: 'Room banned' });
+    if (action === 'kick') {
+      if (row.kind === 'channel') return res.status(403).json({ ok: false, error: 'مالك القناة ميقدرش يطرد متابع' });
+      if (target === row.owner_id) return res.status(400).json({ ok: false, error: 'مش ممكن تطرد نفسك' });
+      await db.execute({ sql: 'DELETE FROM room_members WHERE room_id = ? AND user_id = ?', args: [room, target] });
+      return res.status(200).json({ ok: true, kicked: target });
+    }
+    const exists = await db.execute({ sql: 'SELECT id FROM users WHERE id = ? AND banned = 0', args: [target] });
+    if (!exists.rows.length) return res.status(404).json({ ok: false, error: 'User not found' });
+    await db.execute({ sql: 'INSERT OR IGNORE INTO room_members (room_id, user_id, joined_at) VALUES (?, ?, ?)', args: [room, target, Date.now()] });
+    return res.status(200).json({ ok: true, added: target });
+  } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+}
+
 async function handleRoomMessages(req, res) {
   const user = requireAuth(req, res);
   if (!user) return;
@@ -569,6 +639,10 @@ async function handleRoomMessages(req, res) {
 
   if (req.method === 'GET') {
     try {
+      const gate = await db.execute({ sql: 'SELECT name, kind, banned FROM rooms WHERE id = ?', args: [roomId] });
+      if (gate.rows.length && gate.rows[0].banned) {
+        return res.status(200).json({ ok: true, banned: true, messages: [], room: { id: roomId, name: gate.rows[0].name || '', kind: gate.rows[0].kind || 'channel' } });
+      }
       const r = await db.execute({
         sql: `SELECT m.*, u.username, u.display_name, u.picture, u.name_color, u.avatar_frame
               FROM room_messages m LEFT JOIN users u ON u.id = m.user_id
@@ -604,6 +678,8 @@ async function handleRoomMessages(req, res) {
     const text = String(content || '').trim().slice(0, 2000);
     if (!text) return res.status(400).json({ ok: false, error: 'Empty message' });
     try {
+      const gate = await db.execute({ sql: 'SELECT banned FROM rooms WHERE id = ?', args: [roomId] });
+      if (gate.rows.length && gate.rows[0].banned) return res.status(403).json({ ok: false, error: 'Room banned' });
       const mem = await db.execute({ sql: 'SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ?', args: [roomId, user.sub] });
       if (!mem.rows.length) return res.status(403).json({ ok: false, error: 'Not a member' });
       const id = 'rm-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -813,14 +889,26 @@ async function handleRoomMembers(req, res) {
         })
       : await db.execute({
           sql: `SELECT u.id, u.username, u.display_name, u.picture, u.role, u.verified, u.points, u.name_color, u.avatar_frame
-                FROM room_members m JOIN users u ON u.id = m.user_id WHERE m.room_id = ? LIMIT 200`,
+                FROM room_members m JOIN users u ON u.id = m.user_id WHERE m.room_id = ? ORDER BY m.joined_at ASC LIMIT 200`,
           args: [roomId]
         });
-    return res.status(200).json({ ok: true, members: r.rows.map(u => ({
+    const roomInfo = await db.execute({ sql: 'SELECT id, kind, name, owner_id, banned FROM rooms WHERE id = ?', args: [roomId] });
+    const info = roomInfo.rows[0] || {};
+    const list = r.rows.map(u => ({
       id: u.id, username: u.username, display_name: u.display_name || u.username, picture: u.picture || '',
       role: u.role, verified: !!u.verified, points: Number(u.points || 0),
       name_color: u.name_color || '', avatar_frame: u.avatar_frame || ''
-    })) });
+    }));
+    return res.status(200).json({
+      ok: true,
+      members: list,
+      followers: list.length,
+      kind: info.kind || 'channel',
+      name: info.name || '',
+      owner_id: info.owner_id || '',
+      banned: !!info.banned,
+      can_manage: !!info.owner_id && info.owner_id === user.sub
+    });
   } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
 }
 
@@ -828,22 +916,34 @@ async function handleAdminRooms(req, res) {
   const admin = requireAdmin(req, res);
   if (!admin) return;
   await ensureRoomSchema();
+  const adminUrl = new URL(req.url, 'http://x');
+  const wantAll = (req.query && req.query.all === '1') || adminUrl.searchParams.get('all') === '1';
   if (req.method === 'GET') {
     try {
-      const r = await db.execute({ sql: "SELECT r.*, u.username, u.display_name FROM rooms r LEFT JOIN users u ON u.id = r.owner_id WHERE r.status = 'pending' ORDER BY r.created_at DESC LIMIT 100", args: [] });
+      const sql = wantAll
+        ? "SELECT r.*, u.username, u.display_name FROM rooms r LEFT JOIN users u ON u.id = r.owner_id WHERE r.status != 'rejected' ORDER BY COALESCE(r.banned, 0) DESC, r.created_at DESC LIMIT 200"
+        : "SELECT r.*, u.username, u.display_name FROM rooms r LEFT JOIN users u ON u.id = r.owner_id WHERE r.status = 'pending' ORDER BY r.created_at DESC LIMIT 100";
+      const r = await db.execute({ sql, args: [] });
       return res.status(200).json({ ok: true, rooms: r.rows.map(x => roomRow(x, { username: x.username || '', display_name: x.display_name || '' })) });
     } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
   }
   if (req.method === 'POST') {
     const { roomId, action } = req.body || {};
-    if (!roomId || (action !== 'approve' && action !== 'reject')) return res.status(400).json({ ok: false, error: 'Bad request' });
+    if (!roomId || ['approve', 'reject', 'ban', 'unban'].indexOf(action) < 0) return res.status(400).json({ ok: false, error: 'Bad request' });
     try {
-      await db.execute({ sql: 'UPDATE rooms SET status = ? WHERE id = ?', args: [action === 'approve' ? 'live' : 'rejected', roomId] });
+      if (action === 'ban' || action === 'unban') {
+        await db.execute({ sql: 'UPDATE rooms SET banned = ? WHERE id = ?', args: [action === 'ban' ? 1 : 0, roomId] });
+      } else {
+        await db.execute({ sql: 'UPDATE rooms SET status = ? WHERE id = ?', args: [action === 'approve' ? 'live' : 'rejected', roomId] });
+      }
       try {
-        const r = await db.execute({ sql: 'SELECT owner_id, name FROM rooms WHERE id = ?', args: [roomId] });
+        const r = await db.execute({ sql: 'SELECT owner_id, name, kind FROM rooms WHERE id = ?', args: [roomId] });
         if (r.rows.length && r.rows[0].owner_id) {
-          await notify(r.rows[0].owner_id, action === 'approve' ? 'channel_approved' : 'channel_rejected',
-            action === 'approve' ? 'قناتك اتفعلت' : 'قناتك اترفضت', r.rows[0].name);
+          const owner = r.rows[0];
+          if (action === 'ban') await notify(owner.owner_id, 'channel_banned', 'اتحظرت ' + (owner.kind === 'group' ? 'مجموعتك' : 'قناتك'), owner.name + ' — الإدارة أوقفتها.');
+          else if (action === 'unban') await notify(owner.owner_id, 'channel_unbanned', 'اتفك الحظر عن ' + (owner.kind === 'group' ? 'مجموعتك' : 'قناتك'), owner.name + ' — بقت شغالة تاني.');
+          else await notify(owner.owner_id, action === 'approve' ? 'channel_approved' : 'channel_rejected',
+            action === 'approve' ? 'قناتك اتفعلت' : 'قناتك اترفضت', owner.name);
         }
       } catch (e) {}
       return res.status(200).json({ ok: true });
@@ -1228,6 +1328,8 @@ export default async function handler(req, res) {
   if (route === 'rooms/leave') return handleRoomAction(req, res);
   if (route === 'rooms/delete') return handleRoomAction(req, res);
   if (route === 'rooms/members') return handleRoomMembers(req, res);
+  if (route === 'rooms/update') return handleRoomUpdate(req, res);
+  if (route === 'rooms/member') return handleRoomMember(req, res);
   if (route === 'reactions') return handleReaction(req, res);
   if (route === 'admin/rooms') return handleAdminRooms(req, res);
   if (route === 'users/search') return handleUserSearch(req, res);

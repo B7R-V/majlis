@@ -375,30 +375,44 @@ async function loadChannels() {
   if (!wrap) return;
   wrap.innerHTML = '<div class="empty-state">Loading…</div>';
   try {
-    const d = await api('/api/admin/rooms');
+    const d = await api('/api/admin/rooms?all=1');
     const rooms = d.rooms || [];
-    if (!rooms.length) { wrap.innerHTML = '<div class="empty-state">No channels waiting</div>'; return; }
-    wrap.innerHTML = '';
-    rooms.forEach(r => {
-      const row = document.createElement('div');
-      row.className = 'ticket-row';
-      row.innerHTML = `
-        <div class="ticket-main">
-          <div class="ticket-top">
-            <span class="ticket-id">${escapeHTML(r.kind)}</span>
-            <span class="ticket-status pending">PENDING</span>
-          </div>
-          <div class="ticket-text">${escapeHTML(r.name)}</div>
-          <div class="user-email">@${escapeHTML(r.username || '')}</div>
-          <div class="ticket-form">
-            <button class="user-action success" data-ok="${escapeAttr(r.id)}">Approve</button>
-            <button class="user-action danger" data-no="${escapeAttr(r.id)}">Reject</button>
-          </div>
-        </div>`;
-      row.querySelector('[data-ok]').addEventListener('click', () => decideChannel(r.id, 'approve'));
-      row.querySelector('[data-no]').addEventListener('click', () => decideChannel(r.id, 'reject'));
-      wrap.appendChild(row);
-    });
+    const pending = rooms.filter(r => r.status === 'pending');
+    const live = rooms.filter(r => r.status !== 'pending' && !r.banned);
+    const banned = rooms.filter(r => r.banned);
+    if (!rooms.length) { wrap.innerHTML = '<div class="empty-state">No rooms yet</div>'; return; }
+
+    const row = (r) => {
+      const tag = r.banned ? '<span class="ticket-status danger">BANNED</span>'
+        : (r.status === 'pending' ? '<span class="ticket-status pending">PENDING</span>'
+          : '<span class="ticket-status replied">LIVE</span>');
+      const actions = r.status === 'pending'
+        ? `<button class="user-action success" data-ok="${escapeAttr(r.id)}">Approve</button>
+           <button class="user-action danger" data-no="${escapeAttr(r.id)}">Reject</button>`
+        : (r.banned
+          ? `<button class="user-action" data-unban="${escapeAttr(r.id)}">Unban</button>`
+          : `<button class="user-action danger" data-ban="${escapeAttr(r.id)}">Ban</button>`);
+      return `<div class="ch-row">
+        <div class="ch-main">
+          <span class="ch-kind">${escapeHTML(r.kind)}</span>
+          <span class="ch-name">${escapeHTML(r.name)}</span>
+          <span class="ch-owner">@${escapeHTML(r.username || 'system')}${r.picture ? ' · image' : ''}</span>
+        </div>
+        ${tag}
+        <div class="ch-actions">${actions}</div>
+      </div>`;
+    };
+
+    const section = (label, list) => list.length
+      ? `<div class="ch-group-label">${label} <span>${list.length}</span></div>` + list.map(row).join('')
+      : '';
+
+    wrap.innerHTML = section('Waiting for approval', pending) + section('Blocked', banned) + section('Live', live);
+
+    wrap.querySelectorAll('[data-ok]').forEach(b => b.addEventListener('click', () => decideChannel(b.dataset.ok, 'approve')));
+    wrap.querySelectorAll('[data-no]').forEach(b => b.addEventListener('click', () => decideChannel(b.dataset.no, 'reject')));
+    wrap.querySelectorAll('[data-ban]').forEach(b => b.addEventListener('click', () => decideChannel(b.dataset.ban, 'ban')));
+    wrap.querySelectorAll('[data-unban]').forEach(b => b.addEventListener('click', () => decideChannel(b.dataset.unban, 'unban')));
   } catch (e) {
     wrap.innerHTML = '<div class="empty-state">' + escapeHTML(e.message) + '</div>';
   }
@@ -407,7 +421,8 @@ async function loadChannels() {
 async function decideChannel(roomId, action) {
   try {
     await api('/api/admin/rooms', { method: 'POST', body: JSON.stringify({ roomId, action }) });
-    toast(action === 'approve' ? 'Approved' : 'Rejected', 'ok');
+    const labels = { approve: 'Approved', reject: 'Rejected', ban: 'Blocked', unban: 'Unblocked' };
+    toast(labels[action] || 'Done', 'ok');
     await loadChannels();
   } catch (e) { toast(e.message, 'bad'); }
 }

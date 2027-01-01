@@ -15,6 +15,15 @@ function toast(msg, type = '') {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2500);
 }
 
+function showBlocked() {
+  const panel = document.querySelector('.auth-panel');
+  const divider = document.querySelector('.divider');
+  const view = document.getElementById('blockedView');
+  if (panel) panel.classList.add('hidden');
+  if (divider) divider.classList.add('hidden');
+  if (view) view.classList.remove('hidden');
+}
+
 function setNote(msg, ok = false) {
   if (!authNote) return;
   authNote.textContent = msg;
@@ -43,7 +52,8 @@ if (errParam) {
     'verify_failed': 'Google identity verification failed',
     'internal': 'Server error',
   }[errParam] || 'Error, try again';
-  setNote(`[${errParam}] ${errMsg}`);
+  if (errParam === 'banned') showBlocked();
+  else setNote(`[${errParam}] ${errMsg}`);
   history.replaceState({}, '', '/');
 }
 
@@ -107,6 +117,7 @@ loginForm?.addEventListener('submit', (e) => {
     })
     .catch((err) => {
       btn.disabled = false;
+      if (/banned/i.test(err.message || '')) { showBlocked(); return; }
       setNote(err.message || 'Invalid credentials');
     });
 });

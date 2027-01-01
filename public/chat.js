@@ -108,6 +108,39 @@ function escapeHTML(s) {
   }[c]));
 }
 
+function blockedHTML(opts) {
+  return `
+    <div class="blocked-view">
+      <div class="blocked-badge">
+        <svg viewBox="0 0 24 24"><rect x="4.5" y="10.6" width="15" height="9.9" rx="2.6"/><path d="M8 10.6V7.2a4 4 0 0 1 8 0v3.4"/><path d="M12 14.4v2.4"/></svg>
+      </div>
+      <div class="blocked-kicker">BLOCKED</div>
+      <div class="blocked-title">${escapeHTML(opts.title || '')}</div>
+      <div class="blocked-text">${escapeHTML(opts.text || '')}</div>
+      ${opts.note ? `<div class="blocked-note">${escapeHTML(opts.note)}</div>` : ''}
+    </div>`;
+}
+
+function showAccountBlocked() {
+  let el = document.getElementById('accountBlocked');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'accountBlocked';
+    el.className = 'blocked-page';
+    document.body.appendChild(el);
+  }
+  el.innerHTML = blockedHTML({
+    title: 'حسابك محظور',
+    text: 'الإدارة أوقفت حسابك، فمش هتقدر تدخل ولا تبعت رسايل.',
+    note: 'لو ده حصل بالغلط، كلّم الدعم من نفس الإيميل اللي سجلت بيه.'
+  }) + '<button class="btn-ghost blocked-btn" id="blockedLogout">تسجيل الخروج</button>';
+  const btn = el.querySelector('#blockedLogout');
+  if (btn) btn.addEventListener('click', () => { localStorage.clear(); window.location.replace('/'); });
+  el.classList.remove('hidden');
+  const nav = document.getElementById('bottomNav');
+  if (nav) nav.style.display = 'none';
+}
+
 function formatTime(ts) {
   if (!ts) return '';
   return new Date(ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
@@ -148,9 +181,8 @@ const api = (path, opts = {}) => {
       window.location.replace('/');
       throw new Error('Session expired');
     }
-    if (r.status === 403 && data.error === 'You are banned') {
-      localStorage.clear();
-      window.location.replace('/');
+    if (r.status === 403 && (data.error === 'You are banned' || data.error === 'Account banned')) {
+      showAccountBlocked();
       throw new Error('Banned');
     }
     if (!r.ok || !data.ok) {
@@ -398,19 +430,27 @@ async function loadRooms() {
   if (state.activeScreen === 'channels') renderChannelsScreen();
 }
 
+function roomAvatar(r, size) {
+  const style = size ? ` style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.44)}px;"` : '';
+  if (r && r.picture) return `<div class="item-avatar group room-pic"${style}><img src="${escapeHTML(r.picture)}" alt="" onerror="this.style.display='none';this.parentElement.textContent='#'"></div>`;
+  return `<div class="item-avatar group"${style}>#</div>`;
+}
+
 function roomRow(r) {
   const kind = r.kind === 'group' ? 'مجموعة' : 'قناة';
-  const badge = r.status === 'pending' ? ' <span class="channel-tag">قيد المراجعة</span>' : '';
+  const tags = (r.status === 'pending' ? ' <span class="channel-tag">قيد المراجعة</span>' : '')
+    + (r.banned ? ' <span class="channel-tag blocked-tag">محظورة</span>' : '');
+  const preview = r.banned ? 'الإدارة أوقفتها' : (r.status === 'pending' ? 'بانتظار موافقة الإدارة' : 'اضغط للدخول');
   return `
-    <div class="item room-item" data-room="${escapeHTML(r.id)}" data-name="${escapeHTML(r.name)}">
-      <div class="item-avatar group">#</div>
+    <div class="item room-item${r.banned ? ' is-banned' : ''}" data-room="${escapeHTML(r.id)}" data-name="${escapeHTML(r.name)}">
+      ${roomAvatar(r)}
       <div class="item-content">
         <div class="item-row-1">
-          <span class="item-name">${escapeHTML(r.name)}${badge}</span>
+          <span class="item-name">${escapeHTML(r.name)}${tags}</span>
           <span class="item-time">${kind}</span>
         </div>
         <div class="item-row-2">
-          <span class="item-preview">${r.status === 'pending' ? 'بانتظار موافقة الإدارة' : 'اضغط للدخول'}</span>
+          <span class="item-preview">${preview}</span>
           ${badgeHTML('room:' + r.id, (state.unread.rooms || {})[r.id] || 0)}
         </div>
       </div>
@@ -464,10 +504,10 @@ async function openRoom(roomOrId, nameArg) {
       <button class="icon-btn" onclick="switchTab('chats')">
         <svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
       </button>
-      <div class="item-avatar group" style="width:38px;height:38px;font-size:18px;">#</div>
+      ${roomAvatar(room, 38)}
       <div class="header-text">
         <div class="header-name">${escapeHTML(name || '')}</div>
-        <div class="header-sub"><span class="dot-online"></span>غرفة</div>
+        <div class="header-sub"><span class="dot-online"></span>${room.kind === 'group' ? 'مجموعة' : 'قناة'}</div>
       </div>
       <button class="icon-btn" id="roomMembersBtn" title="الأعضاء">
         <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>
@@ -487,6 +527,7 @@ async function openRoom(roomOrId, nameArg) {
   if (replyBar) replyBar.classList.add('hidden');
   const closedBanner = $('#chatClosedBanner');
   if (closedBanner) closedBanner.classList.add('hidden');
+  if (chatScreen) chatScreen.classList.remove('room-blocked');
 
   await loadRoomMessages();
 }
@@ -498,6 +539,23 @@ async function loadRoomMessages() {
     const container = $('#messages');
     if (container) container.innerHTML = '';
     state.messages = new Map();
+    if (d.banned) {
+      const info = d.room || {};
+      const kind = info.kind === 'group' ? 'المجموعة' : 'القناة';
+      const nm = info.name || state.activeRoom.name || '';
+      if (container) container.innerHTML = blockedHTML({
+        title: kind + ' محظورة',
+        text: 'الإدارة أوقفت «' + nm + '». مش هتقدر تقرا الرسايل أو تكتب هنا لحد ما الحظر يتفك.',
+        note: 'لو ده حصل بالغلط، كلّم الدعم من شات البوت.'
+      });
+      const screen = $('#screen-chat');
+      if (screen) screen.classList.add('room-blocked');
+      const sub = document.querySelector('#chatTopBar .header-sub');
+      if (sub) sub.innerHTML = '<span class="dot-blocked"></span>محظورة';
+      return;
+    }
+    const screenEl = $('#screen-chat');
+    if (screenEl) screenEl.classList.remove('room-blocked');
     (d.messages || []).forEach(m => renderMessage(m, false));
     const last = (d.messages || [])[(d.messages || []).length - 1];
     markRead('room', state.activeRoom.id, last ? last.created_at : Date.now());
@@ -518,6 +576,8 @@ function openRoomMenu(room) {
     <div class="cs-card">
       <div class="cs-title">${escapeHTML(room.name || '')}</div>
       <div class="cs-sub">${room.kind === 'group' ? 'مجموعة' : 'قناة'}${mine ? ' • تملكها' : ''}</div>
+      ${mine ? `<button class="menu-btn" id="rmEdit">تعديل الاسم والصورة</button>
+      <button class="menu-btn" id="rmMembers">${room.kind === 'group' ? 'الأعضاء' : 'المتابعين'}</button>` : ''}
       ${mine ? `<button class="menu-btn danger" id="rmDelete">حذف ${room.kind === 'group' ? 'المجموعة' : 'القناة'}</button>` : ''}
       ${(!mine && !isDefault) ? `<button class="menu-btn danger" id="rmLeave">${room.kind === 'group' ? 'مغادرة المجموعة' : 'إلغاء المتابعة'}</button>` : ''}
       ${isDefault ? '<div class="cs-note">القنوات الأساسية بتفضل مع كل الحسابات.</div>' : ''}
@@ -525,6 +585,10 @@ function openRoomMenu(room) {
     </div>`;
   document.body.appendChild(sheet);
   sheet.querySelector('#rmClose').addEventListener('click', () => sheet.remove());
+  const edit = sheet.querySelector('#rmEdit');
+  if (edit) edit.addEventListener('click', () => { sheet.remove(); openRoomSettings(room); });
+  const mem = sheet.querySelector('#rmMembers');
+  if (mem) mem.addEventListener('click', () => { sheet.remove(); openMembers(room.id, room.name); });
   const del = sheet.querySelector('#rmDelete');
   if (del) del.addEventListener('click', () => roomAction('delete', room, sheet));
   const leave = sheet.querySelector('#rmLeave');
@@ -542,28 +606,245 @@ async function roomAction(action, room, sheet) {
   } catch (e) { toast(e.message, 'bad'); }
 }
 
-function openMembers(roomId, name) {
+function readImageFile(file, cb) {
+  if (!file) return cb(null);
+  if (!/^image\//.test(file.type)) return cb(null);
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const size = 256;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const side = Math.min(img.width, img.height) || size;
+        ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+        cb(canvas.toDataURL('image/jpeg', 0.86));
+      } catch (e) { cb(null); }
+    };
+    img.onerror = () => cb(null);
+    img.src = reader.result;
+  };
+  reader.onerror = () => cb(null);
+  reader.readAsDataURL(file);
+}
+
+function applyRoomPatch(roomId, patch) {
+  ['channels', 'groups'].forEach(key => {
+    (state.rooms[key] || []).forEach(r => {
+      if (r.id === roomId) Object.assign(r, patch);
+    });
+  });
+  if (state.activeRoom && state.activeRoom.id === roomId) {
+    if (patch.name) state.activeRoom.name = patch.name;
+    if (patch.picture !== undefined) state.activeRoom.picture = patch.picture;
+    const top = $('#chatTopBar');
+    if (top) {
+      const nameEl = top.querySelector('.header-name');
+      if (nameEl && patch.name) nameEl.textContent = patch.name;
+      if (patch.picture !== undefined) {
+        const av = top.querySelector('.item-avatar');
+        if (av) av.outerHTML = roomAvatar({ picture: patch.picture }, 38);
+      }
+    }
+  }
+  if (state.activeScreen === 'channels') renderChannelsScreen();
+}
+
+function openRoomSettings(room) {
+  const old = document.getElementById('roomSettings');
+  if (old) { old.remove(); return; }
+  const isGroup = room.kind === 'group';
+  const sheet = document.createElement('div');
+  sheet.className = 'create-sheet';
+  sheet.id = 'roomSettings';
+  sheet.innerHTML = `
+    <div class="cs-card">
+      <div class="rs-head">
+        <div class="rs-avatar" id="rsAvatar">${room.picture ? `<img src="${escapeHTML(room.picture)}" alt="" onerror="this.style.display='none';this.parentElement.textContent='#'">` : '#'}</div>
+        <div class="rs-head-text">
+          <div class="cs-title">تعديل ${isGroup ? 'المجموعة' : 'القناة'}</div>
+          <div class="cs-sub">الاسم والصورة بيظهروا لكل ${isGroup ? 'الأعضاء' : 'المتابعين'}</div>
+        </div>
+      </div>
+      <label class="field-label">الاسم</label>
+      <input class="field" id="rsName" maxlength="60" value="${escapeHTML(room.name || '')}" placeholder="الاسم">
+      <label class="field-label">الصورة</label>
+      <input class="field" id="rsPic" value="${room.picture && room.picture.indexOf('data:') !== 0 ? escapeHTML(room.picture) : ''}" placeholder="https://example.com/image.png">
+      <div class="rs-row">
+        <button class="btn-ghost" id="rsUpload" type="button">رفع من الجهاز</button>
+        <button class="btn-ghost" id="rsClear" type="button">شيل الصورة</button>
+      </div>
+      <input type="file" id="rsFile" accept="image/*" class="hidden">
+      <div class="cs-note" id="rsNote">صورة مربعة أفضل حاجة. الرفع من الجهاز بيتظبط على 256 بكسل.</div>
+      <div class="cs-actions">
+        <button class="btn-ghost" id="rsCancel" type="button">إلغاء</button>
+        <button class="btn-primary" id="rsSave" type="button">حفظ</button>
+      </div>
+    </div>`;
+  document.body.appendChild(sheet);
+
+  let pendingPic = room.picture || '';
+  const avatarEl = sheet.querySelector('#rsAvatar');
+  const picInput = sheet.querySelector('#rsPic');
+  const fileInput = sheet.querySelector('#rsFile');
+  const note = sheet.querySelector('#rsNote');
+
+  const paintAvatar = () => {
+    avatarEl.innerHTML = pendingPic
+      ? `<img src="${escapeHTML(pendingPic)}" alt="" onerror="this.style.display='none';this.parentElement.textContent='#'">`
+      : '#';
+  };
+
+  sheet.querySelector('#rsUpload').addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => {
+    const f = fileInput.files && fileInput.files[0];
+    if (!f) return;
+    note.textContent = 'جاري تجهيز الصورة…';
+    readImageFile(f, (data) => {
+      if (!data) { note.textContent = 'مش عارف أقرا الصورة دي، جرّب صورة تانية.'; return; }
+      pendingPic = data;
+      picInput.value = '';
+      paintAvatar();
+      note.textContent = 'الصورة جاهزة، اضغط حفظ.';
+    });
+  });
+  picInput.addEventListener('input', () => {
+    pendingPic = picInput.value.trim();
+    paintAvatar();
+    note.textContent = pendingPic ? 'هيتحفظ كرابط صورة.' : 'مفيش صورة، هيفضل #.';
+  });
+  sheet.querySelector('#rsClear').addEventListener('click', () => {
+    pendingPic = '';
+    picInput.value = '';
+    paintAvatar();
+    note.textContent = 'الصورة اتشالت، اضغط حفظ.';
+  });
+  sheet.querySelector('#rsCancel').addEventListener('click', () => sheet.remove());
+  sheet.querySelector('#rsSave').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const name = sheet.querySelector('#rsName').value.trim();
+    if (!name) { note.textContent = 'الاسم مينفعش يبقى فاضي.'; return; }
+    btn.disabled = true;
+    try {
+      const d = await api('/api/rooms/update', { method: 'POST', body: JSON.stringify({ room: room.id, name: name, picture: pendingPic }) });
+      const updated = d.room || {};
+      applyRoomPatch(room.id, { name: updated.name || name, picture: updated.picture !== undefined ? updated.picture : pendingPic });
+      sheet.remove();
+      toast('اتحفظ', 'ok');
+    } catch (err) {
+      btn.disabled = false;
+      note.textContent = err.message;
+    }
+  });
+}
+
+async function openMembers(roomId, name) {
   const old = document.getElementById('membersSheet');
   if (old) { old.remove(); return; }
   const sheet = document.createElement('div');
   sheet.className = 'members-sheet';
   sheet.id = 'membersSheet';
-  sheet.innerHTML = `<div class="ms-head"><span>${escapeHTML(name || '')}</span><button class="icon-btn" id="msClose">×</button></div><div class="ms-body">جاري التحميل…</div>`;
+  sheet.innerHTML = `<div class="ms-head"><span id="msTitle">${escapeHTML(name || '')}</span><button class="icon-btn" id="msClose">×</button></div><div class="ms-body"><div class="empty-state">جاري التحميل…</div></div>`;
   document.getElementById('screen-chat').appendChild(sheet);
   sheet.querySelector('#msClose').addEventListener('click', () => sheet.remove());
-  api('/api/rooms/members?room=' + encodeURIComponent(roomId)).then(d => {
-    const body = sheet.querySelector('.ms-body');
+
+  const body = sheet.querySelector('.ms-body');
+  const titleEl = sheet.querySelector('#msTitle');
+
+  const paint = async (flash) => {
+    let d;
+    try {
+      d = await api('/api/rooms/members?room=' + encodeURIComponent(roomId));
+    } catch (e) {
+      body.innerHTML = `<div class="empty-state">${escapeHTML(e.message)}</div>`;
+      return;
+    }
     const members = d.members || [];
-    body.innerHTML = members.length ? members.map(u => {
+    const kind = d.kind || 'channel';
+    const canManage = !!d.can_manage && roomId !== 'general';
+    const isGroup = kind === 'group';
+    const count = Number(d.followers || members.length);
+    titleEl.textContent = roomId === 'general'
+      ? 'الأعضاء'
+      : (isGroup ? 'الأعضاء' : 'المتابعين') + ' · ' + count;
+
+    const addRow = (canManage && isGroup) ? `
+      <div class="ms-add">
+        <input class="field" id="msAddInput" placeholder="أضف عضو باليوزرنيم" maxlength="30">
+        <button class="btn-primary" id="msAddBtn" type="button">إضافة</button>
+      </div>
+      <div class="ms-hint" id="msHint"></div>` : '';
+
+    const rows = members.length ? members.map(u => {
       const colorCls = u.name_color ? ((getItemById(u.name_color) || {}).cls || '') : '';
       const frameCls = u.avatar_frame ? ((getItemById(u.avatar_frame) || {}).cls || '') : '';
-      return `<div class="ms-row">
+      const isOwner = u.id === d.owner_id;
+      const kick = (canManage && isGroup && !isOwner)
+        ? `<button class="ms-kick" data-kick="${escapeHTML(u.id)}" title="طرد">×</button>` : '';
+      return `<div class="ms-row" data-user="${escapeHTML(u.id)}">
         <div class="msg-avatar ${frameCls}"><img src="${escapeHTML(getUserAvatar(u))}" alt=""></div>
         <div class="ms-name ${colorCls}">${escapeHTML(u.display_name || u.username)}</div>
+        ${isOwner ? '<span class="ms-owner">المنشئ</span>' : ''}
         ${u.verified ? '<span class="ms-check">✓</span>' : ''}
+        ${kick}
       </div>`;
-    }).join('') : '<div class="empty-state">مفيش أعضاء</div>';
-  }).catch(e => { sheet.querySelector('.ms-body').textContent = e.message; });
+    }).join('') : '<div class="empty-state">مفيش حد هنا لسه</div>';
+
+    const footer = (canManage && !isGroup)
+      ? '<div class="ms-foot">مالك القناة ميقدرش يطرد متابع. المتابعين بيظهروا هنا بس.</div>'
+      : '';
+
+    body.innerHTML = addRow + rows + footer;
+    if (flash) {
+      const hintEl = body.querySelector('#msHint');
+      if (hintEl) hintEl.textContent = flash;
+    }
+
+    const addBtn = body.querySelector('#msAddBtn');
+    if (addBtn) {
+      const input = body.querySelector('#msAddInput');
+      const hint = body.querySelector('#msHint');
+      const doAdd = async () => {
+        const q = (input.value || '').trim().replace('@', '');
+        if (!q) return;
+        addBtn.disabled = true;
+        hint.textContent = 'بيدور…';
+        try {
+          const found = await api('/api/users?q=' + encodeURIComponent(q));
+          const hit = (found.users || [])[0];
+          if (!hit) { hint.textContent = 'مفيش مستخدم بالاسم ده.'; addBtn.disabled = false; return; }
+          await api('/api/rooms/member', { method: 'POST', body: JSON.stringify({ room: roomId, user: hit.id, action: 'add' }) });
+          await paint('اتضاف ' + (hit.display_name || hit.username));
+        } catch (e) {
+          hint.textContent = e.message;
+          addBtn.disabled = false;
+        }
+      };
+      addBtn.addEventListener('click', doAdd);
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
+    }
+
+    body.querySelectorAll('[data-kick]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const uid = btn.dataset.kick;
+        btn.disabled = true;
+        try {
+          await api('/api/rooms/member', { method: 'POST', body: JSON.stringify({ room: roomId, user: uid, action: 'kick' }) });
+          await paint('اتطرد');
+        } catch (e) {
+          btn.disabled = false;
+          const hint = body.querySelector('#msHint');
+          if (hint) hint.textContent = e.message;
+          else toast(e.message, 'bad');
+        }
+      });
+    });
+  };
+
+  await paint();
 }
 
 function openCreateRoom(kind) {
@@ -753,7 +1034,9 @@ const BOT_CARDS = {
   admin_message: { cls: 'k-admin',   title: 'رسالة من الإدارة', icon: '<path d="M3 11l18-8-8 18-2-8-8-2z"/>' },
   welcome:       { cls: 'k-welcome', title: 'أهلاً بيك', icon: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><circle cx="9" cy="10" r="1"/><circle cx="15" cy="10" r="1"/>' },
   channel_approved: { cls: 'k-verified', title: 'قناتك اتفعلت', icon: '<path d="M3 11l18-8-8 18-2-8-8-2z"/>' },
-  channel_rejected: { cls: 'k-ticket', title: 'قناتك اترفضت', icon: '<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>' }
+  channel_rejected: { cls: 'k-ticket', title: 'قناتك اترفضت', icon: '<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>' },
+  channel_banned:   { cls: 'k-blocked', title: 'اتحظرت قناتك', icon: '<rect x="4.5" y="10.6" width="15" height="9.9" rx="2.6"/><path d="M8 10.6V7.2a4 4 0 0 1 8 0v3.4"/>' },
+  channel_unbanned: { cls: 'k-verified', title: 'اتفك الحظر عن قناتك', icon: '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/>' }
 };
 
 function botCardHTML(kind, content) {
