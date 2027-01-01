@@ -938,10 +938,29 @@ function botCanned() {
       ];
 }
 
-function initBotChat() {
+async function initBotChat() {
   const container = $('#messages');
   if (container) container.innerHTML = '';
-  
+
+  let history = [];
+  try {
+    const d = await api('/api/bot/messages');
+    history = d.messages || [];
+  } catch (e) { history = []; }
+
+  if (history.length) {
+    history.forEach(m => {
+      const isUser = m.kind === 'user';
+      renderMessage({
+        id: m.id,
+        user_id: isUser ? state.me.id : 'bot',
+        content: m.content,
+        created_at: m.created_at
+      }, !isUser);
+    });
+    return;
+  }
+
   const welcome = {
     id: 'bot-welcome-' + Date.now(),
     user_id: 'bot',
@@ -973,8 +992,9 @@ function handleBotButton(action, msgId) {
     content: labels[action] || action,
     created_at: Date.now()
   };
-  renderMessage(fakeMsg, true);
-  
+  renderMessage(fakeMsg, false);
+  api('/api/bot/messages', { method: 'POST', body: JSON.stringify({ content: fakeMsg.content, kind: 'user' }) }).catch(() => {});
+
   const inputEl = $('#messageInput');
   if (inputEl) inputEl.value = '';
   
@@ -1016,7 +1036,7 @@ async function handleBotMessage(text) {
     content: text,
     created_at: Date.now()
   };
-  renderMessage(fakeMsg, true);
+  renderMessage(fakeMsg, false);
   
   const inputEl = $('#messageInput');
   if (inputEl) inputEl.value = '';
@@ -1086,6 +1106,7 @@ function botReply(text, withButtons, buttons) {
       buttons: withButtons ? buttons : null
     };
     renderMessage(msg, true);
+    api('/api/bot/messages', { method: 'POST', body: JSON.stringify({ content: text, kind: 'bot' }) }).catch(() => {});
   }, 1100);
 }
 
@@ -1239,11 +1260,16 @@ async function initAbly() {
         saveMe();
         toast('تم تحديث صلاحياتك', 'ok');
       }
+      if (ev.type === 'notification') {
+        if (state.activeChat === 'bot') {
+          renderMessage({ id: generateLocalId('bn'), user_id: 'bot', content: (ev.title ? ev.title + '\n' : '') + (ev.body || ''), created_at: Date.now() }, true);
+        }
+        return;
+      }
       if (ev.type === 'points_added') {
         state.me.points = Number(state.me.points || 0) + Number(ev.value || 0);
         saveMe();
         updatePointsUI();
-        toast('تمت إضافة ' + ev.value + ' نقطة 🎉', 'ok');
       }
     });
     
@@ -1781,9 +1807,6 @@ async function loadNotifications() {
   try {
     const d = await api('/api/notifications');
     const list = (d.notifications || []).filter(n => !n.read);
-    list.slice(0, 3).forEach((n, i) => {
-      setTimeout(() => toast(n.title ? n.title + ' — ' + n.body : n.body, 'ok'), 600 + i * 900);
-    });
     if (list.length) {
       api('/api/notifications', { method: 'POST', body: JSON.stringify({ ids: list.map(n => n.id) }) }).catch(() => {});
     }

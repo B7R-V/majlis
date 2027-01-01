@@ -402,6 +402,7 @@ async function ensureBotSchema() {
   try {
     await db.execute({ sql: 'CREATE TABLE IF NOT EXISTS bot_config (key TEXT PRIMARY KEY, value TEXT)', args: [] });
     await db.execute({ sql: 'CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, user_id TEXT, type TEXT, title TEXT, body TEXT, read INTEGER DEFAULT 0, created_at INTEGER)', args: [] });
+    await db.execute({ sql: 'CREATE TABLE IF NOT EXISTS bot_messages (id TEXT PRIMARY KEY, user_id TEXT, content TEXT, kind TEXT, read INTEGER DEFAULT 0, created_at INTEGER)', args: [] });
     schemaReady = true;
   } catch (e) {}
 }
@@ -430,6 +431,14 @@ async function notify(userId, type, title, body) {
       sql: 'INSERT INTO notifications (id, user_id, type, title, body, read, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)',
       args: [id, userId, type, title, body, Date.now()]
     });
+    try {
+      const bid = 'B-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const text = title && body && title !== body ? title + '\n' + body : (body || title || '');
+      await db.execute({
+        sql: 'INSERT INTO bot_messages (id, user_id, content, kind, read, created_at) VALUES (?, ?, ?, ?, 0, ?)',
+        args: [bid, userId, String(text).slice(0, 800), type, Date.now()]
+      });
+    } catch (e) {}
     publishUserEvent(userId, { type: 'notification', kind: type, title, body }).catch(() => {});
   } catch (e) {}
 }
@@ -869,6 +878,32 @@ async function handleBotConfig(req, res) {
   return res.status(405).json({ ok: false, error: 'Method not allowed' });
 }
 
+async function handleBotMessages(req, res) {
+  const user = requireAuth(req, res);
+  if (!user) return;
+  await ensureBotSchema();
+  if (req.method === 'GET') {
+    try {
+      const r = await db.execute({ sql: 'SELECT id, content, kind, read, created_at FROM bot_messages WHERE user_id = ? ORDER BY created_at ASC LIMIT 100', args: [user.sub] });
+      await db.execute({ sql: 'UPDATE bot_messages SET read = 1 WHERE user_id = ? AND read = 0', args: [user.sub] });
+      return res.status(200).json({ ok: true, messages: r.rows.map(m => ({
+        id: m.id, content: m.content, kind: m.kind || 'notice', read: !!m.read, created_at: Number(m.created_at)
+      })) });
+    } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+  }
+  if (req.method === 'POST') {
+    const text = String((req.body || {}).content || '').trim().slice(0, 800);
+    const kind = (req.body || {}).kind === 'bot' ? 'bot' : 'user';
+    if (!text) return res.status(400).json({ ok: false, error: 'Empty' });
+    try {
+      const id = 'B-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      await db.execute({ sql: 'INSERT INTO bot_messages (id, user_id, content, kind, read, created_at) VALUES (?, ?, ?, ?, 1, ?)', args: [id, user.sub, text, kind, Date.now()] });
+      return res.status(200).json({ ok: true, id });
+    } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
+  }
+  return res.status(405).json({ ok: false, error: 'Method not allowed' });
+}
+
 async function handleNotifications(req, res) {
   const user = requireAuth(req, res);
   if (!user) return;
@@ -1096,6 +1131,7 @@ export default async function handler(req, res) {
   if (route === 'admin/tickets') return handleAdminTickets(req, res);
   if (route === 'bot/config') return handleBotConfig(req, res);
   if (route === 'notifications') return handleNotifications(req, res);
+  if (route === 'bot/messages') return handleBotMessages(req, res);
   if (route === 'admin/broadcast') return handleAdminBroadcast(req, res);
   if (route === 'rooms') return handleRooms(req, res);
   if (route === 'rooms/messages') return handleRoomMessages(req, res);

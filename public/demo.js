@@ -157,6 +157,11 @@
           { id: 'dm6', user_id: 'u-me', content: 'تمام، نتكلم بكرة', created_at: NOW - 5400000 }
         ]
       },
+      botMessages: [
+        { id: 'B-1', content: 'أهلاً بيك في مجلس 👋\nأي حاجة تحتاجها، أنا هنا.', kind: 'welcome', created_at: NOW - 86400000 },
+        { id: 'B-2', content: 'تم توثيق حسابك ✅', kind: 'verified', created_at: NOW - 7200000 },
+        { id: 'B-3', content: 'نقاط جديدة\nتمت إضافة 50 نقطة لرصيدك 🎉', kind: 'points_added', created_at: NOW - 1800000 }
+      ],
       seq: 100
     };
   }
@@ -168,6 +173,7 @@
   if (!db.bot) db.bot = seed().bot;
   if (!db.rooms) { var sd = seed(); db.rooms = sd.rooms; db.roomMessages = sd.roomMessages; db.reactions = sd.reactions; }
   if (!db.dms) { var sd2 = seed(); db.dms = sd2.dms; db.dmMessages = sd2.dmMessages; }
+  if (!db.botMessages) db.botMessages = seed().botMessages;
 
   function persist() {
     try { localStorage.setItem(LS, JSON.stringify(db)); } catch (e) {}
@@ -179,6 +185,8 @@
     return db.users.filter(function (u) { return u.id === id; })[0] || null;
   }
   function notify(userId, type, title, body) {
+    var text = title && body && title !== body ? title + '\n' + body : (body || title || '');
+    db.botMessages.push({ id: nextId('B'), content: String(text).slice(0, 800), kind: type, created_at: Date.now() });
     db.notifications.unshift({
       id: nextId('N'), user_id: userId, type: type, title: title, body: body,
       read: false, created_at: Date.now()
@@ -392,6 +400,20 @@
         return Promise.resolve(reply(200, { ok: true, config: next }));
       }
       return Promise.resolve(reply(200, { ok: true, config: db.bot }));
+    }
+
+    /* ---- bot thread ---- */
+    if (path === '/api/bot/messages') {
+      if (method === 'POST') {
+        var btxt = String(data.content || '').trim().slice(0, 800);
+        if (!btxt) return Promise.resolve(reply(400, { ok: false, error: 'Empty' }));
+        var bid = nextId('B');
+        db.botMessages.push({ id: bid, content: btxt, kind: data.kind === 'bot' ? 'bot' : 'user', created_at: Date.now() });
+        persist();
+        return Promise.resolve(reply(200, { ok: true, id: bid }));
+      }
+      var bmsgs = db.botMessages.map(function (m) { return Object.assign({}, m); });
+      return Promise.resolve(reply(200, { ok: true, messages: bmsgs }));
     }
 
     /* ---- notifications ---- */
