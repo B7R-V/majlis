@@ -2,42 +2,183 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "rewrites": [
-    { "source": "/api/auth/login", "destination": "/api/index?route=auth/login" },
-    { "source": "/api/auth/google-start", "destination": "/api/index?route=auth/google-start" },
-    { "source": "/api/auth/google-callback", "destination": "/api/index?route=auth/google-callback" },
-    { "source": "/api/messages", "destination": "/api/index?route=messages" },
-    { "source": "/api/users/me", "destination": "/api/index?route=users/me" },
-    { "source": "/api/users", "destination": "/api/index?route=users" },
-    { "source": "/api/store/buy", "destination": "/api/index?route=store/buy" },
-    { "source": "/api/store/equip", "destination": "/api/index?route=store/equip" },
-    { "source": "/api/support/ticket", "destination": "/api/index?route=support/ticket" },
-    { "source": "/api/checkin", "destination": "/api/index?route=checkin" },
-    { "source": "/api/admin/users", "destination": "/api/index?route=admin/users" },
-    { "source": "/api/admin/messages", "destination": "/api/index?route=admin/messages" },
-    { "source": "/api/admin/tickets", "destination": "/api/index?route=admin/tickets" },
-    { "source": "/api/admin/action", "destination": "/api/index?route=admin/action" }
+    {
+      "source": "/api/admin/action",
+      "destination": "/api/index?route=admin/action"
+    },
+    {
+      "source": "/api/admin/broadcast",
+      "destination": "/api/index?route=admin/broadcast"
+    },
+    {
+      "source": "/api/admin/messages",
+      "destination": "/api/index?route=admin/messages"
+    },
+    {
+      "source": "/api/admin/rooms",
+      "destination": "/api/index?route=admin/rooms"
+    },
+    {
+      "source": "/api/admin/tickets",
+      "destination": "/api/index?route=admin/tickets"
+    },
+    {
+      "source": "/api/admin/users",
+      "destination": "/api/index?route=admin/users"
+    },
+    {
+      "source": "/api/auth/google-callback",
+      "destination": "/api/index?route=auth/google-callback"
+    },
+    {
+      "source": "/api/auth/google-start",
+      "destination": "/api/index?route=auth/google-start"
+    },
+    {
+      "source": "/api/auth/login",
+      "destination": "/api/index?route=auth/login"
+    },
+    {
+      "source": "/api/bot/config",
+      "destination": "/api/index?route=bot/config"
+    },
+    {
+      "source": "/api/bot/messages",
+      "destination": "/api/index?route=bot/messages"
+    },
+    {
+      "source": "/api/checkin",
+      "destination": "/api/index?route=checkin"
+    },
+    {
+      "source": "/api/dms",
+      "destination": "/api/index?route=dms"
+    },
+    {
+      "source": "/api/messages",
+      "destination": "/api/index?route=messages"
+    },
+    {
+      "source": "/api/notifications",
+      "destination": "/api/index?route=notifications"
+    },
+    {
+      "source": "/api/reactions",
+      "destination": "/api/index?route=reactions"
+    },
+    {
+      "source": "/api/read",
+      "destination": "/api/index?route=read"
+    },
+    {
+      "source": "/api/rooms",
+      "destination": "/api/index?route=rooms"
+    },
+    {
+      "source": "/api/rooms/delete",
+      "destination": "/api/index?route=rooms/delete"
+    },
+    {
+      "source": "/api/rooms/leave",
+      "destination": "/api/index?route=rooms/leave"
+    },
+    {
+      "source": "/api/rooms/member",
+      "destination": "/api/index?route=rooms/member"
+    },
+    {
+      "source": "/api/rooms/members",
+      "destination": "/api/index?route=rooms/members"
+    },
+    {
+      "source": "/api/rooms/messages",
+      "destination": "/api/index?route=rooms/messages"
+    },
+    {
+      "source": "/api/rooms/update",
+      "destination": "/api/index?route=rooms/update"
+    },
+    {
+      "source": "/api/store/buy",
+      "destination": "/api/index?route=store/buy"
+    },
+    {
+      "source": "/api/store/equip",
+      "destination": "/api/index?route=store/equip"
+    },
+    {
+      "source": "/api/support/ticket",
+      "destination": "/api/index?route=support/ticket"
+    },
+    {
+      "source": "/api/unread",
+      "destination": "/api/index?route=unread"
+    },
+    {
+      "source": "/api/users",
+      "destination": "/api/index?route=users"
+    },
+    {
+      "source": "/api/users/me",
+      "destination": "/api/index?route=users/me"
+    },
+    {
+      "source": "/api/users/search",
+      "destination": "/api/index?route=users/search"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "/api/index?route=:path*"
+    }
   ],
   "headers": [
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "X-Frame-Options", "value": "DENY" },
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
-        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" }
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=()"
+        }
       ]
     },
     {
       "source": "/(.*).html",
-      "headers": [{ "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
     },
     {
       "source": "/(.*).css",
-      "headers": [{ "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
     },
     {
       "source": "/(.*).js",
-      "headers": [{ "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
     }
   ]
 }
