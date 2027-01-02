@@ -170,6 +170,16 @@ window.location.href = '/chat';
   }
 }
 
+const MSG_GAP_MS = 3000;
+async function tooFast(userId, table) {
+  try {
+    const r = await db.execute({ sql: `SELECT created_at FROM ${table} WHERE user_id = ? ORDER BY created_at DESC LIMIT 1`, args: [userId] });
+    if (!r.rows.length) return 0;
+    const gap = Date.now() - Number(r.rows[0].created_at || 0);
+    return gap < MSG_GAP_MS ? Math.ceil((MSG_GAP_MS - gap) / 1000) : 0;
+  } catch (e) { return 0; }
+}
+
 async function handleMessages(req, res) {
   const user = requireAuth(req, res);
   if (!user) return;
@@ -209,6 +219,8 @@ async function handleMessages(req, res) {
       if (!userRow.rows.length) return res.status(404).json({ ok: false, error: 'User not found' });
       if (userRow.rows[0].banned) return res.status(403).json({ ok: false, error: 'You are banned' });
       if (userRow.rows[0].muted) return res.status(403).json({ ok: false, error: 'You are muted' });
+      const wait = await tooFast(user.sub, 'messages');
+      if (wait) return res.status(429).json({ ok: false, error: `استنى ${wait} ثانية بين الرسايل`, retry_in: wait });
       const setting = await db.execute({ sql: 'SELECT value FROM settings WHERE key = ?', args: ['chat_open'] });
       if (setting.rows[0]?.value !== '1' && !user.isAdmin) return res.status(403).json({ ok: false, error: 'Chat is closed' });
       const id = crypto.randomUUID();
@@ -482,6 +494,8 @@ function roomRow(r, extra) {
   return Object.assign({
     id: r.id, kind: r.kind, name: r.name, slug: r.slug || '', owner_id: r.owner_id || '',
     picture: r.picture || '', banned: !!r.banned,
+    last_text: r.last_text || '', last_at: Number(r.last_at || 0), last_name: r.last_name || '',
+    members_count: Number(r.members_count || 0),
     status: r.status || 'live', created_at: Number(r.created_at || 0)
   }, extra || {});
 }
@@ -494,8 +508,11 @@ async function handleRooms(req, res) {
   if (req.method === 'GET') {
     try {
       await seedRoomsFor(user.sub);
-      const mine = await db.execute({ sql: 'SELECT r.* FROM rooms r JOIN room_members m ON m.room_id = r.id WHERE m.user_id = ? ORDER BY r.created_at ASC', args: [user.sub] });
-      const publicLive = await db.execute({ sql: "SELECT * FROM rooms WHERE status = 'live' AND kind = 'channel' AND owner_id != ? AND owner_id != '' AND COALESCE(banned, 0) = 0 LIMIT 100", args: [user.sub] });
+      const lastSql = `(SELECT m.content FROM room_messages m WHERE m.room_id = r.id AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 1) AS last_text,
+                (SELECT m.created_at FROM room_messages m WHERE m.room_id = r.id AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 1) AS last_at,
+                (SELECT u2.display_name FROM room_messages m LEFT JOIN users u2 ON u2.id = m.user_id WHERE m.room_id = r.id AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 1) AS last_name`;
+      const mine = await db.execute({ sql: `SELECT r.*, ${lastSql} FROM rooms r JOIN room_members m ON m.room_id = r.id WHERE m.user_id = ? ORDER BY r.created_at ASC`, args: [user.sub] });
+      const publicLive = await db.execute({ sql: `SELECT r.*, ${lastSql} FROM rooms r WHERE r.status = 'live' AND r.kind = 'channel' AND r.owner_id != ? AND r.owner_id != '' AND COALESCE(r.banned, 0) = 0 LIMIT 100`, args: [user.sub] });
       const pending = await db.execute({ sql: "SELECT * FROM rooms WHERE status = 'pending' AND owner_id = ? LIMIT 50", args: [user.sub] });
       const counts = {};
       try {
@@ -507,7 +524,12 @@ async function handleRooms(req, res) {
       mine.rows.concat(publicLive.rows).forEach(r => {
         if (ids[r.id]) return;
         ids[r.id] = 1;
-        out.push(roomRow(r, { members_count: counts[r.id] || 0 }));
+        out.push(roomRow(r, {
+          members_count: counts[r.id] || 0,
+          last_text: r.last_text || '',
+          last_at: Number(r.last_at || 0),
+          last_name: r.last_name || ''
+        }));
       });
       return res.status(200).json({
         ok: true,
@@ -650,12 +672,32 @@ async function handleRoomMessages(req, res) {
       if (gate.rows.length && gate.rows[0].banned) {
         return res.status(200).json({ ok: true, banned: true, messages: [], room: { id: roomId, name: gate.rows[0].name || '', kind: gate.rows[0].kind || 'channel' } });
       }
+      const q = String((req.query && req.query.q) || url.searchParams.get('q') || '').trim().slice(0, 80);
+      if (q) {
+        const found = await db.execute({
+          sql: `SELECT m.id, m.content, m.created_at, m.user_id, u.username, u.display_name
+                FROM room_messages m LEFT JOIN users u ON u.id = m.user_id
+                WHERE m.room_id = ? AND m.is_deleted = 0 AND m.content LIKE ?
+                ORDER BY m.created_at DESC LIMIT 50`,
+          args: [roomId, '%' + q + '%']
+        });
+        return res.status(200).json({ ok: true, query: q, results: found.rows.map(x => ({
+          id: x.id, content: x.content || '', created_at: Number(x.created_at),
+          user_id: x.user_id, display_name: x.display_name || x.username || ''
+        })) });
+      }
+      const before = Math.max(0, parseInt((req.query && req.query.before) || url.searchParams.get('before') || '0', 10) || 0);
+      const PAGE = 50;
       const r = await db.execute({
         sql: `SELECT m.*, u.username, u.display_name, u.picture, u.name_color, u.avatar_frame
               FROM room_messages m LEFT JOIN users u ON u.id = m.user_id
-              WHERE m.room_id = ? ORDER BY m.created_at ASC LIMIT 100`,
-        args: [roomId]
+              WHERE m.room_id = ? ${before ? 'AND m.created_at < ?' : ''}
+              ORDER BY m.created_at DESC LIMIT ${PAGE + 1}`,
+        args: before ? [roomId, before] : [roomId]
       });
+      const hasMore = r.rows.length > PAGE;
+      if (hasMore) r.rows = r.rows.slice(0, PAGE);
+      r.rows = r.rows.slice().reverse();
       const ids = r.rows.map(x => x.id);
       let reactions = [];
       if (ids.length) {
@@ -676,7 +718,7 @@ async function handleRoomMessages(req, res) {
         content: m.is_deleted ? 'رسالة اتشالت' : m.content, created_at: Number(m.created_at),
         reply_to: m.reply_to || '', is_deleted: !!m.is_deleted, reactions: byMsg[m.id] || []
       }));
-      return res.status(200).json({ ok: true, messages });
+      return res.status(200).json({ ok: true, messages, has_more: hasMore });
     } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
   }
 
@@ -689,6 +731,8 @@ async function handleRoomMessages(req, res) {
       if (gate.rows.length && gate.rows[0].banned) return res.status(403).json({ ok: false, error: 'Room banned' });
       const mem = await db.execute({ sql: 'SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ?', args: [roomId, user.sub] });
       if (!mem.rows.length) return res.status(403).json({ ok: false, error: 'Not a member' });
+      const wait = await tooFast(user.sub, 'room_messages');
+      if (wait) return res.status(429).json({ ok: false, error: `استنى ${wait} ثانية بين الرسايل`, retry_in: wait });
       const id = 'rm-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
       const now = Date.now();
       await db.execute({ sql: 'INSERT INTO room_messages (id, room_id, user_id, content, reply_to, is_deleted, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)', args: [id, roomId, user.sub, text, reply_to || '', now] });
@@ -842,14 +886,20 @@ async function handleDms(req, res) {
   if (req.method === 'GET' && withId) {
     try {
       const id = dmId(user.sub, withId);
+      const before = Math.max(0, parseInt((req.query && req.query.before) || url.searchParams.get('before') || '0', 10) || 0);
+      const PAGE = 50;
       const r = await db.execute({
         sql: `SELECT m.*, u.username, u.display_name, u.picture, u.name_color, u.avatar_frame
               FROM dm_messages m LEFT JOIN users u ON u.id = m.user_id
-              WHERE m.dm_id = ? ORDER BY m.created_at ASC LIMIT 200`,
-        args: [id]
+              WHERE m.dm_id = ? ${before ? 'AND m.created_at < ?' : ''}
+              ORDER BY m.created_at DESC LIMIT ${PAGE + 1}`,
+        args: before ? [id, before] : [id]
       });
+      const hasMore = r.rows.length > PAGE;
+      if (hasMore) r.rows = r.rows.slice(0, PAGE);
+      r.rows = r.rows.slice().reverse();
       await db.execute({ sql: 'UPDATE dm_messages SET read_at = ? WHERE dm_id = ? AND user_id != ? AND read_at = 0', args: [Date.now(), id, user.sub] });
-      return res.status(200).json({ ok: true, messages: r.rows.map(m => ({
+      return res.status(200).json({ ok: true, has_more: hasMore, messages: r.rows.map(m => ({
         id: m.id, user_id: m.user_id, username: m.username || '', display_name: m.display_name || m.username || '',
         picture: m.picture || '', name_color: m.name_color || '', avatar_frame: m.avatar_frame || '',
         content: m.content, created_at: Number(m.created_at)
@@ -862,6 +912,8 @@ async function handleDms(req, res) {
     const text = String(content || '').trim().slice(0, 2000);
     if (!to || !text) return res.status(400).json({ ok: false, error: 'Missing fields' });
     try {
+      const wait = await tooFast(user.sub, 'dm_messages');
+      if (wait) return res.status(429).json({ ok: false, error: `استنى ${wait} ثانية بين الرسايل`, retry_in: wait });
       const id = dmId(user.sub, to);
       await db.execute({ sql: 'INSERT OR IGNORE INTO dms (id, a_id, b_id, created_at) VALUES (?, ?, ?, ?)', args: [id, [user.sub, to].sort()[0], [user.sub, to].sort()[1], Date.now()] });
       const mid = 'dm-msg-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);

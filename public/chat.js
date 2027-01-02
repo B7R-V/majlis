@@ -59,6 +59,10 @@ const state = {
   isSending: false,
   lastSentAt: 0,
   rooms: { channels: [], groups: [], pending: [] },
+  roomHasMore: false,
+  roomOldest: 0,
+  dmHasMore: false,
+  dmOldest: 0,
   dms: [],
   unread: { bot: 0, public: 0, dm: 0, rooms: {} },
   activeRoom: null
@@ -144,6 +148,17 @@ function showAccountBlocked() {
 function formatTime(ts) {
   if (!ts) return '';
   return new Date(ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+}
+
+function relTime(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return formatTime(ts);
+  const yest = new Date(now.getTime() - 86400000);
+  if (d.toDateString() === yest.toDateString()) return 'أمس';
+  if (now - d < 7 * 86400000) return d.toLocaleDateString('ar-EG', { weekday: 'short' });
+  return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'numeric' });
 }
 
 function formatDate(ts) {
@@ -373,6 +388,8 @@ async function openDm(peer) {
   state.activeRoom = { id: 'dm-' + peer.id, name: peer.display_name || peer.username, dm: true, peer: peer };
   state.messages = new Map();
   state.replyTarget = null;
+  state.dmHasMore = false;
+  state.dmOldest = 0;
 
   $$('.screen').forEach(x => x.classList.remove('active'));
   const chatScreen = $('#screen-chat');
@@ -409,13 +426,27 @@ async function openDm(peer) {
   loadUnread();
 }
 
-async function loadDmMessages(peerId) {
+async function loadDmMessages(peerId, opts) {
+  const o = opts || {};
+  const before = Number(o.before || 0);
   try {
-    const d = await api('/api/dms?with=' + encodeURIComponent(peerId));
+    const d = await api('/api/dms?with=' + encodeURIComponent(peerId) + (before ? '&before=' + before : ''));
     const container = $('#messages');
-    if (container) container.innerHTML = '';
-    state.messages = new Map();
-    (d.messages || []).forEach(m => renderMessage(m, false));
+    const list = d.messages || [];
+    if (before) {
+      const prevH = container ? container.scrollHeight : 0;
+      const prevTop = container ? container.scrollTop : 0;
+      list.forEach(m => renderMessage(m, false, { prepend: true }));
+      if (container) container.scrollTop = container.scrollHeight - prevH + prevTop;
+    } else {
+      if (container) container.innerHTML = '';
+      state.messages = new Map();
+      list.forEach(m => renderMessage(m, false, { quiet: true }));
+      if (container) container.scrollTop = container.scrollHeight;
+    }
+    state.dmHasMore = !!d.has_more;
+    if (list.length) state.dmOldest = list[0].created_at;
+    paintLoadOlder('dm');
   } catch (e) { toast(e.message, 'bad'); }
 }
 
@@ -446,20 +477,25 @@ function roomRow(r) {
   const tags = (r.status === 'pending' ? ' <span class="channel-tag">قيد المراجعة</span>' : '')
     + (r.banned ? ' <span class="channel-tag blocked-tag">محظورة</span>' : '');
   const count = Number(r.members_count || 0);
-  const countLabel = count ? (r.kind === 'group' ? count + ' عضو' : count + ' متابع') : '';
+  const lastAt = Number(r.last_at || 0);
+  const lastText = String(r.last_text || '').trim();
+  const lastLine = lastText ? (r.last_name ? r.last_name + ': ' : '') + lastText : '';
   const preview = r.banned ? 'الإدارة أوقفتها'
     : (r.status === 'pending' ? 'مستنية موافقة الإدارة'
-      : (countLabel || 'اضغط للدخول'));
+      : (lastLine || 'مفيش رسايل لسه'));
+  const timeLabel = lastAt ? relTime(lastAt) : kind;
+  const countChip = count ? `<span class="room-count">${count} ${r.kind === 'group' ? 'عضو' : 'متابع'}</span>` : '';
   return `
     <div class="item room-item${r.banned ? ' is-banned' : ''}" data-room="${escapeHTML(r.id)}" data-name="${escapeHTML(r.name)}">
       ${roomAvatar(r)}
       <div class="item-content">
         <div class="item-row-1">
           <span class="item-name">${escapeHTML(r.name)}${tags}</span>
-          <span class="item-time">${kind}</span>
+          <span class="item-time">${timeLabel}</span>
         </div>
         <div class="item-row-2">
-          <span class="item-preview">${preview}</span>
+          <span class="item-preview">${escapeHTML(preview)}</span>
+          ${countChip}
           ${badgeHTML('room:' + r.id, (state.unread.rooms || {})[r.id] || 0)}
         </div>
       </div>
@@ -505,6 +541,8 @@ async function openRoom(roomOrId, nameArg) {
   state.messages = new Map();
   state.lastTimestamp = 0;
   state.replyTarget = null;
+  state.roomHasMore = false;
+  state.roomOldest = 0;
 
   $$('.screen').forEach(x => x.classList.remove('active'));
   const chatScreen = $('#screen-chat');
@@ -523,6 +561,9 @@ async function openRoom(roomOrId, nameArg) {
         <div class="header-name">${escapeHTML(name || '')}</div>
         <div class="header-sub"><span class="dot-online"></span>${room.kind === 'group' ? 'مجموعة' : 'قناة'}</div>
       </div>
+      <button class="icon-btn" id="roomSearchBtn" title="بحث">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      </button>
       <button class="icon-btn" id="roomMembersBtn" title="الأعضاء">
         <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>
       </button>
@@ -530,6 +571,8 @@ async function openRoom(roomOrId, nameArg) {
         <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/></svg>
       </button>`;
   }
+  const searchBtn = $('#roomSearchBtn');
+  if (searchBtn) searchBtn.addEventListener('click', () => openRoomSearch(roomId, name));
   const membersBtn = $('#roomMembersBtn');
   if (membersBtn) membersBtn.addEventListener('click', () => openMembers(roomId, name));
   const menuBtn = $('#roomMenuBtn');
@@ -546,13 +589,39 @@ async function openRoom(roomOrId, nameArg) {
   await loadRoomMessages();
 }
 
-async function loadRoomMessages() {
+function paintLoadOlder(scope) {
+  const container = $('#messages');
+  if (!container) return;
+  const existing = document.getElementById('loadOlderBtn');
+  const hasMore = scope === 'dm' ? state.dmHasMore : state.roomHasMore;
+  if (!hasMore) {
+    if (existing) existing.remove();
+    return;
+  }
+  if (existing) return;
+  const btn = document.createElement('button');
+  btn.id = 'loadOlderBtn';
+  btn.className = 'load-older';
+  btn.type = 'button';
+  btn.textContent = 'حمّل الأقدم';
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    btn.textContent = 'بيحمّل…';
+    if (scope === 'dm' && state.activeRoom && state.activeRoom.peer) await loadDmMessages(state.activeRoom.peer.id, { before: state.dmOldest });
+    else await loadRoomMessages({ before: state.roomOldest });
+    const b = document.getElementById('loadOlderBtn');
+    if (b) { b.disabled = false; b.textContent = 'حمّل الأقدم'; }
+  });
+  container.insertBefore(btn, container.firstChild);
+}
+
+async function loadRoomMessages(opts) {
   if (!state.activeRoom) return;
+  const o = opts || {};
+  const before = Number(o.before || 0);
   try {
-    const d = await api('/api/rooms/messages?room=' + encodeURIComponent(state.activeRoom.id));
+    const d = await api('/api/rooms/messages?room=' + encodeURIComponent(state.activeRoom.id) + (before ? '&before=' + before : ''));
     const container = $('#messages');
-    if (container) container.innerHTML = '';
-    state.messages = new Map();
     if (d.banned) {
       const info = d.room || {};
       const kind = info.kind === 'group' ? 'المجموعة' : 'القناة';
@@ -570,12 +639,89 @@ async function loadRoomMessages() {
     }
     const screenEl = $('#screen-chat');
     if (screenEl) screenEl.classList.remove('room-blocked');
-    (d.messages || []).forEach(m => renderMessage(m, false));
-    const last = (d.messages || [])[(d.messages || []).length - 1];
-    markRead('room', state.activeRoom.id, last ? last.created_at : Date.now());
+    const list = d.messages || [];
+    if (before) {
+      const prevH = container ? container.scrollHeight : 0;
+      const prevTop = container ? container.scrollTop : 0;
+      list.forEach(m => renderMessage(m, false, { prepend: true }));
+      if (container) container.scrollTop = container.scrollHeight - prevH + prevTop;
+    } else {
+      if (container) container.innerHTML = '';
+      state.messages = new Map();
+      list.forEach(m => renderMessage(m, false, { quiet: true }));
+      if (container) container.scrollTop = container.scrollHeight;
+    }
+    state.roomHasMore = !!d.has_more;
+    if (list.length) state.roomOldest = list[0].created_at;
+    paintLoadOlder('room');
+    const last = list[list.length - 1];
+    if (!before) markRead('room', state.activeRoom.id, last ? last.created_at : Date.now());
   } catch (e) {
     toast(e.message, 'bad');
   }
+}
+
+async function jumpToMessage(id) {
+  if (document.querySelector('.msg[data-id="' + id + '"]')) { scrollToMsg(id); return; }
+  let guard = 0;
+  while (state.roomHasMore && guard < 8) {
+    await loadRoomMessages({ before: state.roomOldest });
+    guard++;
+    if (document.querySelector('.msg[data-id="' + id + '"]')) { scrollToMsg(id); return; }
+  }
+  toast('الرسالة دي أقدم من اللي اتحمّل', 'bad');
+}
+
+function openRoomSearch(roomId, name) {
+  const old = document.getElementById('roomSearch');
+  if (old) { old.remove(); return; }
+  const panel = document.createElement('div');
+  panel.className = 'room-search';
+  panel.id = 'roomSearch';
+  panel.innerHTML = `
+    <div class="rs-head">
+      <span class="rs-title">بحث</span>
+      <button class="icon-btn" id="roomSearchClose" title="إغلاق">×</button>
+    </div>
+    <div class="rs-input-wrap">
+      <input class="field" id="roomSearchInput" placeholder="ابحث في ${escapeHTML(name || 'الرسايل')}…" autocomplete="off">
+    </div>
+    <div class="rs-body" id="roomSearchBody"><div class="empty-state">اكتب كلمة وابدأ البحث</div></div>`;
+  document.getElementById('screen-chat').appendChild(panel);
+  const input = panel.querySelector('#roomSearchInput');
+  if (input) input.focus();
+  panel.querySelector('#roomSearchClose').addEventListener('click', () => panel.remove());
+
+  let timer = null;
+  const run = async () => {
+    const q = input.value.trim();
+    const body = panel.querySelector('#roomSearchBody');
+    if (!q) { body.innerHTML = '<div class="empty-state">اكتب كلمة وابدأ البحث</div>'; return; }
+    body.innerHTML = '<div class="empty-state">بيدور…</div>';
+    try {
+      const d = await api('/api/rooms/messages?room=' + encodeURIComponent(roomId) + '&q=' + encodeURIComponent(q));
+      const results = d.results || [];
+      if (!results.length) { body.innerHTML = '<div class="empty-state">مفيش نتايج</div>'; return; }
+      body.innerHTML = results.map(r => `
+        <button class="rs-hit" type="button" data-hit="${escapeHTML(r.id)}">
+          <div class="rs-hit-top">
+            <span class="rs-hit-name">${escapeHTML(r.display_name || '')}</span>
+            <span class="rs-hit-time">${relTime(r.created_at)} · ${formatTime(r.created_at)}</span>
+          </div>
+          <div class="rs-hit-text">${escapeHTML(r.content || '')}</div>
+        </button>`).join('');
+      body.querySelectorAll('[data-hit]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          panel.remove();
+          await jumpToMessage(btn.dataset.hit);
+        });
+      });
+    } catch (e) {
+      body.innerHTML = '<div class="empty-state">' + escapeHTML(e.message) + '</div>';
+    }
+  };
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 320); });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); run(); } });
 }
 
 function openRoomMenu(room) {
@@ -1072,7 +1218,8 @@ function botCardHTML(kind, content) {
     </div>`;
 }
 
-function renderMessage(m, isBotMsg) {
+function renderMessage(m, isBotMsg, opts) {
+  const o = opts || {};
   if (!m || !m.id) return;
   if (state.messages.has(m.id)) return;
   
@@ -1180,9 +1327,13 @@ function renderMessage(m, isBotMsg) {
   });
 
   const container = $('#messages');
-  if (container) container.appendChild(el);
+  if (container) {
+    if (o.prepend) container.insertBefore(el, container.firstChild);
+    else container.appendChild(el);
+  }
   state.messages.set(m.id, m);
-  
+
+  if (o.prepend || o.quiet) return;
   requestAnimationFrame(() => {
     if (!container) return;
     container.scrollTop = container.scrollHeight;
@@ -1195,9 +1346,10 @@ function scrollToMsg(id) {
   el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   const bubble = el.querySelector('.msg-bubble');
   if (bubble) {
-    bubble.style.transition = 'background 0.4s';
-    bubble.style.background = 'var(--accent-glow)';
-    setTimeout(() => { bubble.style.background = ''; }, 1200);
+    bubble.classList.remove('msg-flash');
+    void bubble.offsetWidth;
+    bubble.classList.add('msg-flash');
+    setTimeout(() => bubble.classList.remove('msg-flash'), 1400);
   }
 }
 
