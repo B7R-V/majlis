@@ -177,6 +177,7 @@ body.admin-page {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--ink);
@@ -239,50 +240,35 @@ body.admin-page {
 .user-action.points { color: var(--white); border-color: rgba(255, 255, 255, .3); }
 .user-action:disabled { opacity: .4; }
 
-/* per-user points control */
+/* per-user points control — inline on the row */
 
-.points-form {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 0 0;
-  width: 100%;
-  order: 10;
-  flex-basis: 100%;
-}
-.points-input {
-  width: 88px;
-  padding: 5px 9px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--line-2);
-  background: var(--panel);
-  color: var(--white);
-  font-family: var(--mono);
-  font-size: 11px;
-  text-align: center;
-}
-.points-input:focus { border-color: var(--line-3); outline: none; }
-.points-quick { display: flex; gap: 4px; }
-.points-quick button {
-  padding: 4px 8px;
+.pts-add { display: inline-flex; align-items: center; gap: 4px; }
+.pts-input {
+  width: 58px;
+  padding: 4px 6px;
   border-radius: var(--r-sm);
   border: 1px solid var(--line);
-  color: var(--ink-3);
+  background: rgba(255, 255, 255, .03);
+  color: var(--white);
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: 10.5px;
+  text-align: center;
+  -moz-appearance: textfield;
 }
-.points-quick button:hover { color: var(--ink); border-color: var(--line-2); }
-.points-apply {
-  padding: 5px 12px;
+.pts-input::-webkit-outer-spin-button, .pts-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.pts-input::placeholder { color: var(--ink-4); font-size: 10px; }
+.pts-input:focus { border-color: var(--line-3); outline: none; }
+.pts-plus {
+  width: 24px; height: 24px;
+  display: inline-flex; align-items: center; justify-content: center;
   border-radius: var(--r-sm);
   border: 1px solid rgba(255, 255, 255, .28);
-  background: rgba(255, 255, 255, .10);
+  background: rgba(255, 255, 255, .08);
   color: var(--white);
-  font-size: 10.5px;
-  font-weight: 600;
+  font-size: 14px; font-weight: 600; line-height: 1;
 }
-.points-apply:hover { background: rgba(255, 255, 255, .16); }
-.points-apply:disabled { opacity: .4; }
+.pts-plus:hover { background: rgba(255, 255, 255, .16); }
+.pts-plus:disabled { opacity: .4; }
 
 /* ---------------- messages ---------------- */
 

@@ -112,6 +112,18 @@ function escapeHTML(s) {
   }[c]));
 }
 
+// The verification mark: one shape everywhere a name is shown.
+function vCheck(verified, size) {
+  if (!verified) return '';
+  const cls = 'v-check' + (size === 'lg' ? ' lg' : '');
+  return '<span class="' + cls + '" title="موثّق" aria-label="موثّق">' +
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<circle cx="12" cy="12" r="11" fill="currentColor"/>' +
+      '<circle cx="12" cy="12" r="9.6" fill="none" stroke="rgba(255,255,255,.3)" stroke-width="1.3"/>' +
+      '<path d="M7.3 12.4l3.1 3.1 6.4-6.6" fill="none" stroke="#fff" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '</svg></span>';
+}
+
 function blockedHTML(opts) {
   return `
     <div class="blocked-view">
@@ -407,7 +419,7 @@ async function openDm(peer) {
       </button>
       <div class="msg-avatar ${frameCls}" style="width:32px;height:32px;margin:0;"><img src="${escapeHTML(getUserAvatar(peer))}" alt=""></div>
       <div class="header-text">
-        <div class="header-name ${colorCls}">${escapeHTML(peer.display_name || peer.username)}</div>
+        <div class="header-name ${colorCls}">${escapeHTML(peer.display_name || peer.username)}${vCheck(peer.verified)}</div>
         <div class="header-sub"><span class="dot-online"></span>محادثة خاصة</div>
       </div>`;
   }
@@ -479,10 +491,12 @@ function roomRow(r) {
   const count = Number(r.members_count || 0);
   const lastAt = Number(r.last_at || 0);
   const lastText = String(r.last_text || '').trim();
-  const lastLine = lastText ? (r.last_name ? r.last_name + ': ' : '') + lastText : '';
-  const preview = r.banned ? 'الإدارة أوقفتها'
-    : (r.status === 'pending' ? 'مستنية موافقة الإدارة'
-      : (lastLine || 'مفيش رسايل لسه'));
+  const lastAuthor = String(r.last_name || '').trim();
+  const previewHTML = r.banned ? escapeHTML('الإدارة أوقفتها')
+    : (r.status === 'pending' ? escapeHTML('مستنية موافقة الإدارة')
+      : (lastText
+        ? (lastAuthor ? `<span class="pv-author">${escapeHTML(lastAuthor)}${vCheck(r.last_verified)}</span>` : '') + escapeHTML(lastText)
+        : escapeHTML('مفيش رسايل لسه')));
   const timeLabel = lastAt ? relTime(lastAt) : kind;
   const countChip = count ? `<span class="room-count">${count} ${r.kind === 'group' ? 'عضو' : 'متابع'}</span>` : '';
   return `
@@ -494,7 +508,7 @@ function roomRow(r) {
           <span class="item-time">${timeLabel}</span>
         </div>
         <div class="item-row-2">
-          <span class="item-preview">${escapeHTML(preview)}</span>
+          <span class="item-preview">${previewHTML}</span>
           ${countChip}
           ${badgeHTML('room:' + r.id, (state.unread.rooms || {})[r.id] || 0)}
         </div>
@@ -705,7 +719,7 @@ function openRoomSearch(roomId, name) {
       body.innerHTML = results.map(r => `
         <button class="rs-hit" type="button" data-hit="${escapeHTML(r.id)}">
           <div class="rs-hit-top">
-            <span class="rs-hit-name">${escapeHTML(r.display_name || '')}</span>
+            <span class="rs-hit-name">${escapeHTML(r.display_name || '')}${vCheck(r.verified)}</span>
             <span class="rs-hit-time">${relTime(r.created_at)} · ${formatTime(r.created_at)}</span>
           </div>
           <div class="rs-hit-text">${escapeHTML(r.content || '')}</div>
@@ -946,9 +960,8 @@ async function openMembers(roomId, name) {
         ? `<button class="ms-kick" data-kick="${escapeHTML(u.id)}" title="طرد">×</button>` : '';
       return `<div class="ms-row" data-user="${escapeHTML(u.id)}">
         <div class="msg-avatar ${frameCls}"><img src="${escapeHTML(getUserAvatar(u))}" alt=""></div>
-        <div class="ms-name ${colorCls}">${escapeHTML(u.display_name || u.username)}</div>
+        <div class="ms-name ${colorCls}"><span class="ms-name-text">${escapeHTML(u.display_name || u.username)}</span>${vCheck(u.verified)}</div>
         ${isOwner ? '<span class="ms-owner">المنشئ</span>' : ''}
-        ${u.verified ? '<span class="ms-check">✓</span>' : ''}
         ${kick}
       </div>`;
     }).join('') : '<div class="empty-state">مفيش حد هنا لسه</div>';
@@ -1084,11 +1097,11 @@ function renderChatsScreen() {
     </div>
     <div id="dmsList">
       ${state.dms.length ? state.dms.map(t => `
-        <div class="item dm-item" data-peer='${escapeHTML(JSON.stringify({ id: t.peer.id, username: t.peer.username, display_name: t.peer.display_name, picture: t.peer.picture, name_color: t.peer.name_color, avatar_frame: t.peer.avatar_frame }))}'>
+        <div class="item dm-item" data-peer='${escapeHTML(JSON.stringify({ id: t.peer.id, username: t.peer.username, display_name: t.peer.display_name, picture: t.peer.picture, verified: !!t.peer.verified, name_color: t.peer.name_color, avatar_frame: t.peer.avatar_frame }))}'>
           <div class="item-avatar"><img src="${escapeHTML(getUserAvatar(t.peer))}" alt=""></div>
           <div class="item-content">
             <div class="item-row-1">
-              <span class="item-name">${escapeHTML(t.peer.display_name || t.peer.username)}</span>
+              <span class="item-name">${escapeHTML(t.peer.display_name || t.peer.username)}${vCheck(t.peer.verified)}</span>
               <span class="item-time">${t.last_at ? formatTime(t.last_at) : ''}</span>
             </div>
             <div class="item-row-2">
@@ -1238,7 +1251,7 @@ function renderMessage(m, isBotMsg, opts) {
     
     if (!isBotMsg) {
       const colorCls = m.name_color ? (getItemById(m.name_color)?.cls || '') : '';
-      authorHTML = `<div class="msg-author ${colorCls}" onclick="viewUserProfile('${m.user_id}')">${escapeHTML(m.display_name || m.username || 'User')}</div>`;
+      authorHTML = `<div class="msg-author ${colorCls}" onclick="viewUserProfile('${m.user_id}')"><span class="author-name">${escapeHTML(m.display_name || m.username || 'User')}</span>${vCheck(m.verified)}</div>`;
     } else {
       authorHTML = `<div class="msg-author" style="color:var(--ok)">Support Bot</div>`;
     }
@@ -1249,7 +1262,7 @@ function renderMessage(m, isBotMsg, opts) {
     const parent = state.messages.get(m.reply_to);
     replyHTML = `
       <div class="msg-reply-preview" onclick="scrollToMsg('${parent.id}')">
-        <span class="rp-name">${escapeHTML(parent.display_name || parent.username || 'User')}</span>
+        <span class="rp-name">${escapeHTML(parent.display_name || parent.username || 'User')}${vCheck(parent.verified)}</span>
         <span class="rp-text">${escapeHTML(parent.content || '')}</span>
       </div>
     `;
@@ -1712,6 +1725,7 @@ async function viewUserProfile(userId) {
               <div class="name-container">
                 <div class="name-text ${nameCls}">${escapeHTML(u.display_name || u.username)}</div>
                 <div class="name-shine ${nameCls}">${escapeHTML(u.display_name || u.username)}</div>
+                ${vCheck(u.verified, 'lg')}
               </div>
               <div class="username">@${escapeHTML(u.username)}</div>
               <div class="role-chip">${getRoleLabel(u.role)}</div>
@@ -1848,6 +1862,11 @@ async function initAbly() {
         state.me.points = Number(state.me.points || 0) + Number(ev.value || 0);
         saveMe();
         updatePointsUI();
+        return;
+      }
+      if (ev.type === 'verified') {
+        state.me.verified = !!ev.value;
+        saveMe();
       }
     });
     
@@ -1932,7 +1951,7 @@ async function performSearch(query) {
         <div class="search-result-item" data-dm="${escapeHTML(u.id)}">
           <div class="msg-avatar ${frameCls}" style="width:32px;height:32px;margin:0;"><img src="${escapeHTML(avatar)}" alt=""></div>
           <div class="sr-body">
-            <div class="sr-name ${colorCls}">${escapeHTML(u.display_name || u.username)}</div>
+            <div class="sr-name ${colorCls}">${escapeHTML(u.display_name || u.username)}${vCheck(u.verified)}</div>
             <div class="sr-user">@${escapeHTML(u.username)}</div>
           </div>
           <button class="sr-open">مراسلة</button>
@@ -1994,6 +2013,7 @@ async function renderProfileScreen() {
             <div class="name-container">
               <div class="name-text ${nameCls}" id="myName">${escapeHTML(u.display_name || u.username)}</div>
               <div class="name-shine ${nameCls}" id="myNameShine">${escapeHTML(u.display_name || u.username)}</div>
+              ${vCheck(u.verified, 'lg')}
             </div>
             <div class="username" id="myUsername">@${escapeHTML(u.username)}</div>
             <div class="role-chip" id="myRole">${getRoleLabel(u.role)}</div>

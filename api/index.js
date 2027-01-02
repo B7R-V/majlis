@@ -495,6 +495,7 @@ function roomRow(r, extra) {
     id: r.id, kind: r.kind, name: r.name, slug: r.slug || '', owner_id: r.owner_id || '',
     picture: r.picture || '', banned: !!r.banned,
     last_text: r.last_text || '', last_at: Number(r.last_at || 0), last_name: r.last_name || '',
+    last_verified: !!r.last_verified,
     members_count: Number(r.members_count || 0),
     status: r.status || 'live', created_at: Number(r.created_at || 0)
   }, extra || {});
@@ -510,7 +511,8 @@ async function handleRooms(req, res) {
       await seedRoomsFor(user.sub);
       const lastSql = `(SELECT m.content FROM room_messages m WHERE m.room_id = r.id AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 1) AS last_text,
                 (SELECT m.created_at FROM room_messages m WHERE m.room_id = r.id AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 1) AS last_at,
-                (SELECT u2.display_name FROM room_messages m LEFT JOIN users u2 ON u2.id = m.user_id WHERE m.room_id = r.id AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 1) AS last_name`;
+                (SELECT u2.display_name FROM room_messages m LEFT JOIN users u2 ON u2.id = m.user_id WHERE m.room_id = r.id AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 1) AS last_name,
+                (SELECT u2.verified FROM room_messages m LEFT JOIN users u2 ON u2.id = m.user_id WHERE m.room_id = r.id AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 1) AS last_verified`;
       const mine = await db.execute({ sql: `SELECT r.*, ${lastSql} FROM rooms r JOIN room_members m ON m.room_id = r.id WHERE m.user_id = ? ORDER BY r.created_at ASC`, args: [user.sub] });
       const publicLive = await db.execute({ sql: `SELECT r.*, ${lastSql} FROM rooms r WHERE r.status = 'live' AND r.kind = 'channel' AND r.owner_id != ? AND r.owner_id != '' AND COALESCE(r.banned, 0) = 0 LIMIT 100`, args: [user.sub] });
       const pending = await db.execute({ sql: "SELECT * FROM rooms WHERE status = 'pending' AND owner_id = ? LIMIT 50", args: [user.sub] });
@@ -528,7 +530,8 @@ async function handleRooms(req, res) {
           members_count: counts[r.id] || 0,
           last_text: r.last_text || '',
           last_at: Number(r.last_at || 0),
-          last_name: r.last_name || ''
+          last_name: r.last_name || '',
+          last_verified: !!r.last_verified
         }));
       });
       return res.status(200).json({
@@ -675,7 +678,7 @@ async function handleRoomMessages(req, res) {
       const q = String((req.query && req.query.q) || url.searchParams.get('q') || '').trim().slice(0, 80);
       if (q) {
         const found = await db.execute({
-          sql: `SELECT m.id, m.content, m.created_at, m.user_id, u.username, u.display_name
+          sql: `SELECT m.id, m.content, m.created_at, m.user_id, u.username, u.display_name, u.role, u.verified
                 FROM room_messages m LEFT JOIN users u ON u.id = m.user_id
                 WHERE m.room_id = ? AND m.is_deleted = 0 AND m.content LIKE ?
                 ORDER BY m.created_at DESC LIMIT 50`,
@@ -683,13 +686,13 @@ async function handleRoomMessages(req, res) {
         });
         return res.status(200).json({ ok: true, query: q, results: found.rows.map(x => ({
           id: x.id, content: x.content || '', created_at: Number(x.created_at),
-          user_id: x.user_id, display_name: x.display_name || x.username || ''
+          user_id: x.user_id, display_name: x.display_name || x.username || '', verified: !!x.verified
         })) });
       }
       const before = Math.max(0, parseInt((req.query && req.query.before) || url.searchParams.get('before') || '0', 10) || 0);
       const PAGE = 50;
       const r = await db.execute({
-        sql: `SELECT m.*, u.username, u.display_name, u.picture, u.name_color, u.avatar_frame
+        sql: `SELECT m.*, u.username, u.display_name, u.picture, u.role, u.verified, u.name_color, u.avatar_frame
               FROM room_messages m LEFT JOIN users u ON u.id = m.user_id
               WHERE m.room_id = ? ${before ? 'AND m.created_at < ?' : ''}
               ORDER BY m.created_at DESC LIMIT ${PAGE + 1}`,
@@ -714,7 +717,7 @@ async function handleRoomMessages(req, res) {
       });
       const messages = r.rows.map(m => ({
         id: m.id, user_id: m.user_id, username: m.username || '', display_name: m.display_name || m.username || '',
-        picture: m.picture || '', name_color: m.name_color || '', avatar_frame: m.avatar_frame || '',
+        picture: m.picture || '', verified: !!m.verified, name_color: m.name_color || '', avatar_frame: m.avatar_frame || '',
         content: m.is_deleted ? 'رسالة اتشالت' : m.content, created_at: Number(m.created_at),
         reply_to: m.reply_to || '', is_deleted: !!m.is_deleted, reactions: byMsg[m.id] || []
       }));
@@ -736,11 +739,11 @@ async function handleRoomMessages(req, res) {
       const id = 'rm-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
       const now = Date.now();
       await db.execute({ sql: 'INSERT INTO room_messages (id, room_id, user_id, content, reply_to, is_deleted, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)', args: [id, roomId, user.sub, text, reply_to || '', now] });
-      const u = await db.execute({ sql: 'SELECT username, display_name, picture, name_color, avatar_frame FROM users WHERE id = ?', args: [user.sub] });
+      const u = await db.execute({ sql: 'SELECT username, display_name, picture, role, verified, name_color, avatar_frame FROM users WHERE id = ?', args: [user.sub] });
       const row = u.rows[0] || {};
       return res.status(200).json({ ok: true, message: {
         id, user_id: user.sub, username: row.username || '', display_name: row.display_name || row.username || '',
-        picture: row.picture || '', name_color: row.name_color || '', avatar_frame: row.avatar_frame || '',
+        picture: row.picture || '', verified: !!row.verified, name_color: row.name_color || '', avatar_frame: row.avatar_frame || '',
         content: text, created_at: now, reply_to: reply_to || '', reactions: []
       } });
     } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
@@ -889,7 +892,7 @@ async function handleDms(req, res) {
       const before = Math.max(0, parseInt((req.query && req.query.before) || url.searchParams.get('before') || '0', 10) || 0);
       const PAGE = 50;
       const r = await db.execute({
-        sql: `SELECT m.*, u.username, u.display_name, u.picture, u.name_color, u.avatar_frame
+        sql: `SELECT m.*, u.username, u.display_name, u.picture, u.role, u.verified, u.name_color, u.avatar_frame
               FROM dm_messages m LEFT JOIN users u ON u.id = m.user_id
               WHERE m.dm_id = ? ${before ? 'AND m.created_at < ?' : ''}
               ORDER BY m.created_at DESC LIMIT ${PAGE + 1}`,
@@ -901,7 +904,7 @@ async function handleDms(req, res) {
       await db.execute({ sql: 'UPDATE dm_messages SET read_at = ? WHERE dm_id = ? AND user_id != ? AND read_at = 0', args: [Date.now(), id, user.sub] });
       return res.status(200).json({ ok: true, has_more: hasMore, messages: r.rows.map(m => ({
         id: m.id, user_id: m.user_id, username: m.username || '', display_name: m.display_name || m.username || '',
-        picture: m.picture || '', name_color: m.name_color || '', avatar_frame: m.avatar_frame || '',
+        picture: m.picture || '', verified: !!m.verified, name_color: m.name_color || '', avatar_frame: m.avatar_frame || '',
         content: m.content, created_at: Number(m.created_at)
       })) });
     } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
@@ -919,12 +922,12 @@ async function handleDms(req, res) {
       const mid = 'dm-msg-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
       const now = Date.now();
       await db.execute({ sql: 'INSERT INTO dm_messages (id, dm_id, user_id, content, created_at, read_at) VALUES (?, ?, ?, ?, ?, 0)', args: [mid, id, user.sub, text, now] });
-      const u = await db.execute({ sql: 'SELECT username, display_name, picture, name_color, avatar_frame FROM users WHERE id = ?', args: [user.sub] });
+      const u = await db.execute({ sql: 'SELECT username, display_name, picture, role, verified, name_color, avatar_frame FROM users WHERE id = ?', args: [user.sub] });
       const row = u.rows[0] || {};
       publishUserEvent(to, { type: 'dm', from: user.sub, from_name: row.display_name || row.username, content: text }).catch(() => {});
       return res.status(200).json({ ok: true, message: {
         id: mid, user_id: user.sub, username: row.username || '', display_name: row.display_name || row.username || '',
-        picture: row.picture || '', name_color: row.name_color || '', avatar_frame: row.avatar_frame || '',
+        picture: row.picture || '', verified: !!row.verified, name_color: row.name_color || '', avatar_frame: row.avatar_frame || '',
         content: text, created_at: now
       } });
     } catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
