@@ -435,3 +435,8 @@ body.admin-page {
 @media (max-width: 560px) {
   .ch-owner { display: none; }
 }
+
+.ch-create { display: flex; gap: 8px; align-items: center; padding: 12px; }
+.ch-create .field { flex: 1; }
+.ch-create .user-action { width: auto; flex-shrink: 0; padding-inline: 14px; }
+.ch-create-note { padding: 0 12px 12px; font-size: 10.5px; color: var(--ink-4); }

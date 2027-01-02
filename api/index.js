@@ -497,12 +497,17 @@ async function handleRooms(req, res) {
       const mine = await db.execute({ sql: 'SELECT r.* FROM rooms r JOIN room_members m ON m.room_id = r.id WHERE m.user_id = ? ORDER BY r.created_at ASC', args: [user.sub] });
       const publicLive = await db.execute({ sql: "SELECT * FROM rooms WHERE status = 'live' AND kind = 'channel' AND owner_id != ? AND owner_id != '' AND COALESCE(banned, 0) = 0 LIMIT 100", args: [user.sub] });
       const pending = await db.execute({ sql: "SELECT * FROM rooms WHERE status = 'pending' AND owner_id = ? LIMIT 50", args: [user.sub] });
+      const counts = {};
+      try {
+        const c = await db.execute({ sql: 'SELECT room_id, COUNT(*) AS n FROM room_members GROUP BY room_id', args: [] });
+        c.rows.forEach(x => { counts[x.room_id] = Number(x.n || 0); });
+      } catch (e) {}
       const ids = {};
       const out = [];
       mine.rows.concat(publicLive.rows).forEach(r => {
         if (ids[r.id]) return;
         ids[r.id] = 1;
-        out.push(roomRow(r, { mine: r.owner_id === user.sub || true }));
+        out.push(roomRow(r, { members_count: counts[r.id] || 0 }));
       });
       return res.status(200).json({
         ok: true,
@@ -518,10 +523,14 @@ async function handleRooms(req, res) {
     const clean = String(name || '').trim().slice(0, 60);
     if (!clean) return res.status(400).json({ ok: false, error: 'Name required' });
     if (kind !== 'channel' && kind !== 'group') return res.status(400).json({ ok: false, error: 'Bad kind' });
+    const isAdmin = user.isAdmin === true || user.role === 'admin' || user.role === 'owner';
+    if (kind === 'channel' && !isAdmin) {
+      return res.status(403).json({ ok: false, error: 'القنوات بتتعمل من الإدارة بس' });
+    }
     try {
       const id = (kind === 'channel' ? 'ch-' : 'gr-') + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
       const now = Date.now();
-      const status = kind === 'channel' ? 'pending' : 'live';
+      const status = kind === 'channel' ? 'live' : 'live';
       const pic = cleanRoomPicture(picture) || '';
       await db.execute({ sql: 'INSERT INTO rooms (id, kind, name, slug, owner_id, status, created_at, picture) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', args: [id, kind, clean, '', user.sub, status, now, pic] });
       await db.execute({ sql: 'INSERT OR IGNORE INTO room_members (room_id, user_id, joined_at) VALUES (?, ?, ?)', args: [id, user.sub, now] });

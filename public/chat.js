@@ -430,6 +430,11 @@ async function loadRooms() {
   if (state.activeScreen === 'channels') renderChannelsScreen();
 }
 
+function isAdminUser() {
+  const me = state.me || {};
+  return me.isAdmin === true || me.role === 'admin' || me.role === 'owner';
+}
+
 function roomAvatar(r, size) {
   const style = size ? ` style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.44)}px;"` : '';
   if (r && r.picture) return `<div class="item-avatar group room-pic"${style}><img src="${escapeHTML(r.picture)}" alt="" onerror="this.style.display='none';this.parentElement.textContent='#'"></div>`;
@@ -440,7 +445,11 @@ function roomRow(r) {
   const kind = r.kind === 'group' ? 'مجموعة' : 'قناة';
   const tags = (r.status === 'pending' ? ' <span class="channel-tag">قيد المراجعة</span>' : '')
     + (r.banned ? ' <span class="channel-tag blocked-tag">محظورة</span>' : '');
-  const preview = r.banned ? 'الإدارة أوقفتها' : (r.status === 'pending' ? 'بانتظار موافقة الإدارة' : 'اضغط للدخول');
+  const count = Number(r.members_count || 0);
+  const countLabel = count ? (r.kind === 'group' ? count + ' عضو' : count + ' متابع') : '';
+  const preview = r.banned ? 'الإدارة أوقفتها'
+    : (r.status === 'pending' ? 'بانتظار موافقة الإدارة'
+      : (countLabel || 'اضغط للدخول'));
   return `
     <div class="item room-item${r.banned ? ' is-banned' : ''}" data-room="${escapeHTML(r.id)}" data-name="${escapeHTML(r.name)}">
       ${roomAvatar(r)}
@@ -460,14 +469,22 @@ function roomRow(r) {
 function renderChannelsScreen() {
   const el = $('#channelsList');
   if (!el) return;
-  const section = (title, items, kind) => `
+  const admin = isAdminUser();
+  const section = (title, items, kind) => {
+    const canAdd = kind === 'group' || admin;
+    const empty = kind === 'group'
+      ? 'مفيش مجموعات لسه. اعمل واحدة بالزائد.'
+      : 'مفيش قنوات لسه — القنوات بتتعمل من الإدارة.';
+    return `
     <div class="sect-row">
       <span class="sect">${title}</span>
-      <button class="sect-add" data-new="${kind}">+</button>
+      ${canAdd ? `<button class="sect-add" data-new="${kind}">+</button>` : ''}
     </div>
-    ${items.length ? items.map(roomRow).join('') : `<div class="chan-empty">${kind === 'group' ? 'مفيش مجموعات لسه. اعمل واحدة بالزائد.' : 'مفيش قنوات لسه.'}</div>`}
+    ${items.length ? items.map(roomRow).join('') : `<div class="chan-empty">${empty}</div>`}
   `;
-  el.innerHTML = section('القنوات', state.rooms.channels, 'channel') + section('المجموعات', state.rooms.groups, 'group');
+  };
+  const hint = admin ? '' : '<div class="chan-note">القنوات بتتعمل من الإدارة. انت تقدر تعمل مجموعات.</div>';
+  el.innerHTML = section('القنوات', state.rooms.channels, 'channel') + section('المجموعات', state.rooms.groups, 'group') + hint;
   el.querySelectorAll('[data-room]').forEach(row => {
     row.addEventListener('click', () => {
       const all = state.rooms.channels.concat(state.rooms.groups);
@@ -848,6 +865,10 @@ async function openMembers(roomId, name) {
 }
 
 function openCreateRoom(kind) {
+  if (kind === 'channel' && !isAdminUser()) {
+    toast('القنوات بتتعمل من الإدارة بس', 'bad');
+    return;
+  }
   const old = document.getElementById('createSheet');
   if (old) { old.remove(); return; }
   const sheet = document.createElement('div');
@@ -862,7 +883,7 @@ function openCreateRoom(kind) {
         <button class="btn-ghost" id="csCancel">إلغاء</button>
         <button class="btn-primary" id="csCreate">إنشاء</button>
       </div>
-      ${kind === 'channel' ? '<div class="cs-note">القناة بتظهر بعد موافقة الإدارة.</div>' : ''}
+      ${kind === 'channel' ? '<div class="cs-note">بتتنشر فوراً لأنك إدمن.</div>' : ''}
     </div>`;
   document.body.appendChild(sheet);
   sheet.querySelector('#csCancel').addEventListener('click', () => sheet.remove());
@@ -1910,54 +1931,114 @@ async function handleCheckin() {
   }
 }
 
+const STORE_TIERS = {
+  common:    { label: 'عادي',   cls: 't-common' },
+  rare:      { label: 'نادر',   cls: 't-rare' },
+  epic:      { label: 'ملحمي',  cls: 't-epic' },
+  legendary: { label: 'أسطوري', cls: 't-legend' }
+};
+
+function storeTier(price) {
+  if (price >= 2500) return 'legendary';
+  if (price >= 1800) return 'epic';
+  if (price >= 1000) return 'rare';
+  return 'common';
+}
+
+function storePreview(item, big) {
+  if (item.type === 'name') {
+    return `<div class="store-preview ${item.cls}${big ? ' is-big' : ''}">B7R</div>`;
+  }
+  return `<div class="store-preview${big ? ' is-big' : ''}"><div class="frame-preview-circle ${item.cls}">B7R</div></div>`;
+}
+
+function storeAction(item, owned, equipped, balance) {
+  if (equipped) return `<button class="store-buy unequip" data-act="unequip">إلغاء التجهيز</button>`;
+  if (owned) return `<button class="store-buy equip" data-act="equip">تجهيز</button>`;
+  const short = Number(balance) < item.price;
+  return `<button class="store-buy buy${short ? ' short' : ''}" data-act="buy">${short ? 'ناقصك ' + (item.price - balance).toLocaleString('en-US') : 'شراء'}</button>`;
+}
+
 function renderStoreScreen() {
   updatePointsUI();
+  const balance = Number(state.me.points || 0);
   const nameItems = STORE_ITEMS.filter(i => i.type === 'name');
   const frameItems = STORE_ITEMS.filter(i => i.type === 'frame');
-  
-  const renderItem = (item) => {
-    const isOwned = state.ownedItems.includes(item.id);
-    const isEquipped = (item.type === 'name' && state.me.name_color === item.id) ||
-                       (item.type === 'frame' && state.me.avatar_frame === item.id);
-    let tag = '';
-    if (isEquipped) tag = '<div class="store-tag tag-equipped">مُجهز</div>';
-    else if (isOwned) tag = '<div class="store-tag tag-owned">مُملوك</div>';
-    
-    let preview;
-    if (item.type === 'name') {
-      preview = `<div class="store-preview ${item.cls}">B7R</div>`;
-    } else {
-      preview = `<div class="store-preview"><div class="frame-preview-circle ${item.cls}" style="color:white;font-weight:900;font-size:16px;">B7R</div></div>`;
-    }
-    
-    let btn;
-    if (isEquipped) {
-      btn = `<button class="store-buy unequip">إلغاء التجهيز</button>`;
-    } else if (isOwned) {
-      btn = `<button class="store-buy equip">تجهيز</button>`;
-    } else {
-      btn = `<button class="store-buy">${item.price.toLocaleString()} 🪙 شراء</button>`;
-    }
-    
-    const rarity = item.price >= 1800 ? 'epic' : item.price >= 1000 ? 'rare' : 'common';
-    const rarityLabel = rarity === 'epic' ? 'أسطوري' : rarity === 'rare' ? 'نادر' : 'عادي';
-    return `
-      <div class="store-item ${isOwned ? 'owned' : ''} ${isEquipped ? 'equipped' : ''}" data-id="${item.id}" data-rarity="${rarity}">
-        ${tag}
-        <div class="store-rarity r-${rarity}">${rarityLabel}</div>
-        ${preview}
-        <div class="store-name">${item.name}</div>
-        <div class="store-price">${isOwned ? '✓ تملكها' : item.price.toLocaleString() + ' 🪙'}</div>
-        ${btn}
+  const isOwned = (id) => state.ownedItems.includes(id);
+  const isEquipped = (item) => (item.type === 'name' ? state.me.name_color === item.id : state.me.avatar_frame === item.id);
+
+  /* ---- spotlight: the most expensive thing in the shop ---- */
+  const spotlight = STORE_ITEMS.slice().sort((a, b) => b.price - a.price)[0];
+  const spotOwned = spotlight ? isOwned(spotlight.id) : false;
+  const spotEquipped = spotlight ? isEquipped(spotlight) : false;
+  const spotTier = spotlight ? storeTier(spotlight.price) : 'common';
+  const spotEl = $('#storeSpotlight');
+  if (spotEl && spotlight) {
+    spotEl.className = 'store-spot ' + STORE_TIERS[spotTier].cls + (spotEquipped ? ' is-equipped' : '');
+    spotEl.innerHTML = `
+      <div class="spot-glow"></div>
+      <div class="spot-sheen"></div>
+      <div class="spot-body">
+        <div class="spot-copy">
+          <div class="spot-kicker">${spotTier === 'legendary' ? 'الأكثر طلباً' : 'مميّز'} · ${STORE_TIERS[spotTier].label}</div>
+          <div class="spot-name">${escapeHTML(spotlight.name)}</div>
+          <div class="spot-price">
+            <span class="spot-num">${spotOwned ? '✓' : spotlight.price.toLocaleString('en-US')}</span>
+            <span class="spot-unit">${spotOwned ? 'تملكها' : 'نقطة'}</span>
+          </div>
+        </div>
+        <div class="spot-art">${storePreview(spotlight, true)}</div>
       </div>
-    `;
+      <div class="spot-foot">
+        ${spotEquipped
+          ? '<span class="spot-state">مُجهّز على حسابك</span>'
+          : `<button class="store-buy ${spotOwned ? 'equip' : 'buy'} spot-buy" data-id="${spotlight.id}" data-act="${spotOwned ? 'equip' : 'buy'}">${spotOwned ? 'تجهيز' : 'شراء الآن'}</button>`}
+        <span class="spot-hint">${spotOwned ? 'القطع المملوكة تفضل معاك' : 'بتتفتح على حسابك للأبد'}</span>
+      </div>`;
+    const spotBtn = spotEl.querySelector('.spot-buy');
+    if (spotBtn) spotBtn.addEventListener('click', () => handleStoreClick(spotlight.id));
+  }
+
+  const renderItem = (item) => {
+    const owned = isOwned(item.id);
+    const equipped = isEquipped(item);
+    const tier = storeTier(item.price);
+    const affordable = owned || balance >= item.price;
+    const tag = equipped ? '<span class="store-tag tag-equipped">مُجهّز</span>'
+      : (owned ? '<span class="store-tag tag-owned">مُملوك</span>' : '');
+    return `
+      <div class="store-item ${owned ? 'owned' : ''} ${equipped ? 'equipped' : ''} ${affordable ? '' : 'cant-afford'}"
+           data-id="${item.id}" data-tier="${tier}">
+        <div class="item-top">
+          <span class="store-rarity ${STORE_TIERS[tier].cls}">${STORE_TIERS[tier].label}</span>
+          ${tag}
+        </div>
+        <div class="item-art">${storePreview(item, false)}</div>
+        <div class="store-name">${escapeHTML(item.name)}</div>
+        <div class="store-price">
+          ${owned
+            ? '<span class="price-owned">✓</span>'
+            : `<span class="price-num">${item.price.toLocaleString('en-US')}</span><span class="price-unit">نقطة</span>`}
+        </div>
+        ${storeAction(item, owned, equipped, balance)}
+      </div>`;
   };
-  
+
+  const section = (title, items) => `
+    <div class="store-section-header">
+      <h3>${title}</h3>
+      <span class="store-section-badge">${items.length} قطع</span>
+    </div>`;
+
   const namesGrid = $('#storeNamesGrid');
   const framesGrid = $('#storeFramesGrid');
+  const namesHead = $('#storeNamesHead');
+  const framesHead = $('#storeFramesHead');
+  if (namesHead) namesHead.innerHTML = section('ألوان الأسماء', nameItems);
+  if (framesHead) framesHead.innerHTML = section('إطارات الصور', frameItems);
   if (namesGrid) namesGrid.innerHTML = nameItems.map(renderItem).join('');
   if (framesGrid) framesGrid.innerHTML = frameItems.map(renderItem).join('');
-  
+
   $$('#storeNamesGrid .store-item, #storeFramesGrid .store-item').forEach(el => {
     el.addEventListener('click', () => {
       el.classList.add('tapped');
@@ -2280,6 +2361,18 @@ function bindGlobalEvents() {
     });
   });
   
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    ['roomMenu', 'createSheet', 'roomSettings', 'membersSheet'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.remove();
+    });
+  });
+
+  document.addEventListener('click', (e) => {
+    if (e.target && e.target.classList && e.target.classList.contains('create-sheet')) e.target.remove();
+  });
+
   document.addEventListener('click', (e) => {
     const sr = $('#searchResults');
     const si = $('#globalSearch');
@@ -2316,9 +2409,6 @@ document.addEventListener('DOMContentLoaded', init);
 
 window.switchTab = switchTab;
 window.openChat = openChat;
-window.__refreshDm = function () {
-  if (state.activeRoom && state.activeRoom.dm) loadDmMessages(state.activeRoom.peer.id);
-};
 window.setReply = setReply;
 window.viewUserProfile = viewUserProfile;
 window.handleBotButton = handleBotButton;

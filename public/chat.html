@@ -9,7 +9,6 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@400;500;600;700;800;900&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/chat.css">
-  <script>if(/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)||(/(^|\.)vercel\.app$/.test(location.hostname)&&location.hostname!=='majles.vercel.app'))document.write('<script src="/demo.js"><\/script>');</script>
 </head>
 <body>
 
@@ -89,32 +88,20 @@
     <div class="screen" id="screen-store">
       <div class="top-bar">
         <h1>المتجر</h1>
-        <div class="balance-pill">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg>
+        <div class="balance-pill" id="storeBalancePill">
+          <svg viewBox="0 0 24 24"><path d="M12 3l7 6-7 12-7-12 7-6z"/><path d="M5 9h14"/></svg>
           <span id="storeBalance">0</span>
+          <span class="balance-unit">نقطة</span>
         </div>
       </div>
       <div class="scroll">
-        <div class="store-hero">
-          <div class="store-hero-glow"></div>
-          <div class="store-hero-content">
-            <div class="store-hero-icon">🛍️</div>
-            <div class="store-hero-title">متجر مجلس</div>
-            <div class="store-hero-desc">زيّن حسابك بألوان أسماء مميزة وإطارات مشعة</div>
-          </div>
-        </div>
+        <div class="store-spot" id="storeSpotlight"></div>
         <div class="store-section">
-          <div class="store-section-header">
-            <h3>🎨 ألوان الأسماء</h3>
-            <span class="store-section-badge">ألوان مميزة</span>
-          </div>
+          <div id="storeNamesHead"></div>
           <div class="store-grid" id="storeNamesGrid"></div>
         </div>
         <div class="store-section">
-          <div class="store-section-header">
-            <h3>✨ إطارات الصور</h3>
-            <span class="store-section-badge">إطارات مشعة</span>
-          </div>
+          <div id="storeFramesHead"></div>
           <div class="store-grid" id="storeFramesGrid"></div>
         </div>
         <div style="height:40px;"></div>

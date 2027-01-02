@@ -418,6 +418,21 @@ async function loadChannels() {
   }
 }
 
+async function createChannel() {
+  const input = $('#newChannelName');
+  const btn = $('#newChannelBtn');
+  const name = (input && input.value || '').trim();
+  if (!name) { toast('Name required', 'bad'); return; }
+  if (btn) btn.disabled = true;
+  try {
+    await api('/api/rooms', { method: 'POST', body: JSON.stringify({ kind: 'channel', name }) });
+    if (input) input.value = '';
+    toast('Channel created', 'ok');
+    await loadChannels();
+  } catch (e) { toast(e.message, 'bad'); }
+  if (btn) btn.disabled = false;
+}
+
 async function decideChannel(roomId, action) {
   try {
     await api('/api/admin/rooms', { method: 'POST', body: JSON.stringify({ roomId, action }) });
@@ -570,6 +585,11 @@ $('#refreshBtn')?.addEventListener('click', () => {
   loadAll();
   toast('Refreshed', 'ok');
 });
+
+const newChannelBtn = document.getElementById('newChannelBtn');
+if (newChannelBtn) newChannelBtn.addEventListener('click', createChannel);
+const newChannelName = document.getElementById('newChannelName');
+if (newChannelName) newChannelName.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); createChannel(); } });
 
 document.querySelectorAll('.tab').forEach(tab => {
   tab.addEventListener('click', () => {

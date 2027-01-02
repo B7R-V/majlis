@@ -9,7 +9,6 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@200;300;400;500;600;700&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/admin.css">
-  <script>if(/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)||(/(^|\.)vercel\.app$/.test(location.hostname)&&location.hostname!=='majles.vercel.app'))document.write('<script src="/demo.js"><\/script>');</script>
 </head>
 <body class="admin-page">
 
@@ -71,6 +70,13 @@
     </section>
 
     <section class="tab-panel hidden" id="channelsPanel">
+      <div class="admin-messages">
+        <div class="ch-create">
+          <input class="field" id="newChannelName" placeholder="New channel name" maxlength="60" />
+          <button class="user-action success" id="newChannelBtn" type="button">Create channel</button>
+        </div>
+        <div class="ch-create-note">Channels are admin-only. They go live immediately.</div>
+      </div>
       <div class="admin-messages" id="adminChannels"></div>
     </section>
 
