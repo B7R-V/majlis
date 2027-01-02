@@ -1389,5 +1389,4 @@ html, body { height: 100%; overflow: hidden; background: var(--black); color: va
   pointer-events: none;
 }
 .store-item:hover::after { inset-inline-start: 120%; }
-.chan-note { padding: 10px 16px 16px; font-size: 10.5px; color: var(--ink-4); line-height: 1.7; }
 .store-buy.buy.short { font-size: 10px; letter-spacing: 0; }

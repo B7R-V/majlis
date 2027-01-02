@@ -524,13 +524,11 @@ async function handleRooms(req, res) {
     if (!clean) return res.status(400).json({ ok: false, error: 'Name required' });
     if (kind !== 'channel' && kind !== 'group') return res.status(400).json({ ok: false, error: 'Bad kind' });
     const isAdmin = user.isAdmin === true || user.role === 'admin' || user.role === 'owner';
-    if (kind === 'channel' && !isAdmin) {
-      return res.status(403).json({ ok: false, error: 'القنوات بتتعمل من الإدارة بس' });
-    }
     try {
       const id = (kind === 'channel' ? 'ch-' : 'gr-') + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
       const now = Date.now();
-      const status = kind === 'channel' ? 'live' : 'live';
+      /* a channel made by an admin goes live at once; anyone else waits for approval */
+      const status = (kind === 'channel' && !isAdmin) ? 'pending' : 'live';
       const pic = cleanRoomPicture(picture) || '';
       await db.execute({ sql: 'INSERT INTO rooms (id, kind, name, slug, owner_id, status, created_at, picture) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', args: [id, kind, clean, '', user.sub, status, now, pic] });
       await db.execute({ sql: 'INSERT OR IGNORE INTO room_members (room_id, user_id, joined_at) VALUES (?, ?, ?)', args: [id, user.sub, now] });

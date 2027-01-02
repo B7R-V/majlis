@@ -448,7 +448,7 @@ function roomRow(r) {
   const count = Number(r.members_count || 0);
   const countLabel = count ? (r.kind === 'group' ? count + ' عضو' : count + ' متابع') : '';
   const preview = r.banned ? 'الإدارة أوقفتها'
-    : (r.status === 'pending' ? 'بانتظار موافقة الإدارة'
+    : (r.status === 'pending' ? 'مستنية موافقة الإدارة'
       : (countLabel || 'اضغط للدخول'));
   return `
     <div class="item room-item${r.banned ? ' is-banned' : ''}" data-room="${escapeHTML(r.id)}" data-name="${escapeHTML(r.name)}">
@@ -469,22 +469,19 @@ function roomRow(r) {
 function renderChannelsScreen() {
   const el = $('#channelsList');
   if (!el) return;
-  const admin = isAdminUser();
   const section = (title, items, kind) => {
-    const canAdd = kind === 'group' || admin;
     const empty = kind === 'group'
       ? 'مفيش مجموعات لسه. اعمل واحدة بالزائد.'
-      : 'مفيش قنوات لسه — القنوات بتتعمل من الإدارة.';
+      : 'مفيش قنوات لسه. اعمل واحدة بالزائد — بتظهر بعد موافقة الإدارة.';
     return `
     <div class="sect-row">
       <span class="sect">${title}</span>
-      ${canAdd ? `<button class="sect-add" data-new="${kind}">+</button>` : ''}
+      <button class="sect-add" data-new="${kind}">+</button>
     </div>
     ${items.length ? items.map(roomRow).join('') : `<div class="chan-empty">${empty}</div>`}
   `;
   };
-  const hint = admin ? '' : '<div class="chan-note">القنوات بتتعمل من الإدارة. انت تقدر تعمل مجموعات.</div>';
-  el.innerHTML = section('القنوات', state.rooms.channels, 'channel') + section('المجموعات', state.rooms.groups, 'group') + hint;
+  el.innerHTML = section('القنوات', state.rooms.channels, 'channel') + section('المجموعات', state.rooms.groups, 'group');
   el.querySelectorAll('[data-room]').forEach(row => {
     row.addEventListener('click', () => {
       const all = state.rooms.channels.concat(state.rooms.groups);
@@ -865,10 +862,6 @@ async function openMembers(roomId, name) {
 }
 
 function openCreateRoom(kind) {
-  if (kind === 'channel' && !isAdminUser()) {
-    toast('القنوات بتتعمل من الإدارة بس', 'bad');
-    return;
-  }
   const old = document.getElementById('createSheet');
   if (old) { old.remove(); return; }
   const sheet = document.createElement('div');
@@ -883,7 +876,7 @@ function openCreateRoom(kind) {
         <button class="btn-ghost" id="csCancel">إلغاء</button>
         <button class="btn-primary" id="csCreate">إنشاء</button>
       </div>
-      ${kind === 'channel' ? '<div class="cs-note">بتتنشر فوراً لأنك إدمن.</div>' : ''}
+      ${kind === 'channel' ? `<div class="cs-note">${isAdminUser() ? 'بتتنشر فوراً لأنك إدمن.' : 'القناة بتظهر بعد موافقة الإدارة.'}</div>` : ''}
     </div>`;
   document.body.appendChild(sheet);
   sheet.querySelector('#csCancel').addEventListener('click', () => sheet.remove());
